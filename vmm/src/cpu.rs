@@ -346,6 +346,10 @@ impl Vcpu {
     pub fn run(&self) -> std::result::Result<VmExit, HypervisorCpuError> {
         self.vcpu.run()
     }
+
+    pub fn get_vcpu(&self) -> Arc<dyn hypervisor::Vcpu> {
+        self.vcpu.clone()
+    }
 }
 
 const VCPU_SNAPSHOT_ID: &str = "vcpu";
@@ -1193,6 +1197,14 @@ impl CpuManager {
 
     pub fn max_vcpus(&self) -> u8 {
         self.config.max_vcpus
+    }
+
+    pub fn get_vmmops(&self) -> Arc<dyn VmmOps> {
+        self.vmmops.clone()
+    }
+
+    pub fn push_vcpu(&mut self, vcpu: Arc<Mutex<Vcpu>>) {
+        self.vcpus.push(vcpu);
     }
 
     #[cfg(target_arch = "x86_64")]

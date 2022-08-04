@@ -25,6 +25,7 @@ use crate::memory_manager::{
     Error as MemoryManagerError, MemoryManager, MemoryManagerSnapshotData,
 };
 use crate::migration::{get_vm_snapshot, url_to_path, SNAPSHOT_CONFIG_FILE, SNAPSHOT_STATE_FILE};
+use crate::multiboot::{Error as MultibootError, Multiboot};
 use crate::seccomp_filters::{get_seccomp_filter, Thread};
 use crate::GuestMemoryMmap;
 use crate::{
@@ -287,6 +288,21 @@ pub enum Error {
     #[cfg(feature = "gdb")]
     #[error("Error debugging VM: {0:?}")]
     Debug(DebuggableError),
+
+    #[error("Failed to create Multiboot CPU: {0}")]
+    MultibootCreateCpu(#[source] HypervisorVmError),
+
+    #[error("Failed to create Multiboot CPU: {0}")]
+    MultibootCreateVCpu(#[source] cpu::Error),
+
+    #[error("Cannot load the Multiboot kernel into memory: {0}")]
+    MultibootKernelLoad(#[source] MultibootError),
+
+    #[error("Multiboot succesfully loaded")]
+    MultibootSuccess,
+
+    #[error("Cannot load the Multiboot kernel into memory: {0}")]
+    MultibootConfigCpu(#[source] MultibootError),
 }
 pub type Result<T> = result::Result<T, Error>;
 
@@ -1024,6 +1040,32 @@ impl Vm {
         let guest_memory = self.memory_manager.lock().as_ref().unwrap().guest_memory();
         let mem = guest_memory.memory();
         let mut kernel = self.kernel.as_ref().unwrap();
+
+        match Multiboot::load(mem.deref(), cmdline.as_str(), &mut kernel) {
+            Ok(mut mb) => {
+                info!("Yes! Multiboot");
+
+                let vmmops = self.cpu_manager.as_ref().lock().unwrap().get_vmmops();
+                let vcpu = cpu::Vcpu::new(0, &self.vm, Some(vmmops))
+                    .map_err(Error::MultibootCreateVCpu)?;
+
+                mb.configure_cpu(&vcpu.get_vcpu(), mem.deref())
+                    .map_err(Error::MultibootConfigCpu)?;
+                let vcpu = Arc::new(Mutex::new(vcpu));
+                self.cpu_manager.as_ref().lock().unwrap().push_vcpu(vcpu);
+
+                return Err(Error::MultibootSuccess);
+            }
+
+            Err(e) => match e {
+                MultibootError::NotMultiboot => info!("No! Not Multiboot"),
+                _ => {
+                    info!("Other error");
+                    return Err(Error::MultibootKernelLoad(e));
+                }
+            },
+        };
+
         let entry_addr = match linux_loader::loader::elf::Elf::load(
             mem.deref(),
             None,
@@ -2078,7 +2120,29 @@ impl Vm {
         current_state.valid_transition(new_state)?;
 
         // Load kernel if configured
-        let entry_point = self.entry_point()?;
+        let entry_point = match self.entry_point() {
+            Ok(entry_point) => entry_point,
+            Err(Error::MultibootSuccess) => {
+                //let rsdp_addr = self.create_acpi_tables();
+                //self.configure_system(rsdp_addr.unwrap());
+                if new_state == VmState::Running {
+                    self.cpu_manager
+                        .lock()
+                        .unwrap()
+                        .start_boot_vcpus()
+                        .map_err(Error::CpuManager)?;
+                }
+
+                self.setup_signal_handler()?;
+                self.setup_tty()?;
+
+                let mut state = self.state.try_write().map_err(|_| Error::PoisonedState)?;
+                *state = new_state;
+                event!("vm", "booted");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
 
         // The initial TDX configuration must be done before the vCPUs are
         // created
@@ -2555,6 +2619,10 @@ impl Pausable for Vm {
             .try_write()
             .map_err(|e| MigratableError::Resume(anyhow!("Could not get VM state: {}", e)))?;
         let new_state = VmState::Running;
+
+        if new_state == *state {
+            return Ok(());
+        }
 
         state
             .valid_transition(new_state)

@@ -61,6 +61,7 @@ mod gdb;
 pub mod interrupt;
 pub mod memory_manager;
 pub mod migration;
+mod multiboot;
 mod pci_segment;
 pub mod seccomp_filters;
 mod serial_buffer;
