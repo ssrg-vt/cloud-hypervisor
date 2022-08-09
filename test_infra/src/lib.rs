@@ -1298,7 +1298,8 @@ impl<'a> GuestCommand<'a> {
 
 pub fn clh_command(cmd: &str) -> String {
     env::var("BUILD_TARGET").map_or(
-        format!("target/x86_64-unknown-linux-gnu/release/{}", cmd),
+        //format!("target/x86_64-unknown-linux-gnu/release/{}", cmd),
+        format!("target/release/{}", cmd),
         |target| format!("target/{}/release/{}", target, cmd),
     )
 }

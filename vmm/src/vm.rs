@@ -12,9 +12,11 @@
 //
 
 use crate::config::NumaConfig;
+#[cfg(feature = "shrink")]
+use crate::config::{DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,};
 use crate::config::{
-    add_to_config, DeviceConfig, DiskConfig, FsConfig, HotplugMethod, NetConfig, PmemConfig,
-    UserDeviceConfig, ValidationError, VdpaConfig, VmConfig, VsockConfig,
+    add_to_config, DeviceConfig, HotplugMethod,
+    UserDeviceConfig, ValidationError, VmConfig,
 };
 use crate::cpu;
 use crate::device_manager::{Console, DeviceManager, DeviceManagerError, PtyPair};
@@ -1451,6 +1453,7 @@ impl Vm {
         Err(Error::ResizeZone)
     }
 
+    #[cfg(target_arch = "vhost_user")]
     pub fn add_device(&mut self, mut device_cfg: DeviceConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1475,6 +1478,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "vfio_user")]
     pub fn add_user_device(&mut self, mut device_cfg: UserDeviceConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1555,6 +1559,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg(target_arch = "shrink")]
     pub fn add_disk(&mut self, mut disk_cfg: DiskConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1579,6 +1584,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_fs(&mut self, mut fs_cfg: FsConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1603,6 +1609,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_pmem(&mut self, mut pmem_cfg: PmemConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1627,6 +1634,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_net(&mut self, mut net_cfg: NetConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1651,6 +1659,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_vdpa(&mut self, mut vdpa_cfg: VdpaConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1675,6 +1684,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_vsock(&mut self, mut vsock_cfg: VsockConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager

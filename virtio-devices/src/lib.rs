@@ -23,6 +23,7 @@ use std::io;
 #[macro_use]
 mod device;
 pub mod balloon;
+//#[cfg(feature = "shrink")]
 pub mod block;
 mod console;
 pub mod epoll_helper;
@@ -35,18 +36,19 @@ pub mod seccomp_filters;
 mod thread_helper;
 pub mod transport;
 pub mod vdpa;
-pub mod vhost_user;
+//pub mod vhost_user;
 pub mod vsock;
 pub mod watchdog;
 
 pub use self::balloon::*;
+//#[cfg(target_arch = "shrink")]
 pub use self::block::*;
 pub use self::console::*;
 pub use self::device::*;
 pub use self::epoll_helper::*;
 pub use self::iommu::*;
 pub use self::mem::*;
-pub use self::net::*;
+//pub use self::net::*;
 pub use self::pmem::*;
 pub use self::rng::*;
 pub use self::vdpa::*;
@@ -90,12 +92,16 @@ pub enum ActivateError {
     ThreadSpawn(std::io::Error),
     /// Failed to create Vhost-user interrupt eventfd
     VhostIrqCreate,
+    #[cfg(target_arch = "vhost_user")]
     /// Failed to setup vhost-user-fs daemon.
     VhostUserFsSetup(vhost_user::Error),
+    #[cfg(target_arch = "vhost_user")]
     /// Failed to setup vhost-user-net daemon.
     VhostUserNetSetup(vhost_user::Error),
+    #[cfg(target_arch = "vhost_user")]
     /// Failed to setup vhost-user-blk daemon.
     VhostUserBlkSetup(vhost_user::Error),
+    #[cfg(target_arch = "vhost_user")]
     /// Failed to reset vhost-user daemon.
     VhostUserReset(vhost_user::Error),
     /// Cannot create seccomp filter
@@ -115,7 +121,9 @@ pub enum Error {
     FailedSignalingUsedQueue(io::Error),
     IoError(io::Error),
     VdpaUpdateMemory(vdpa::Error),
+    #[cfg(target_arch = "vhost_user")]
     VhostUserUpdateMemory(vhost_user::Error),
+    #[cfg(target_arch = "vhost_user")]
     VhostUserAddMemoryRegion(vhost_user::Error),
     SetShmRegionsNotSupported,
     NetQueuePair(::net_util::NetQueuePairError),

@@ -12,12 +12,17 @@
 extern crate log;
 
 pub mod async_io;
+#[cfg(feature = "shrink")]
 pub mod fixed_vhd_async;
+#[cfg(feature = "shrink")]
 pub mod fixed_vhd_sync;
+#[cfg(feature = "shrink")]
 pub mod qcow_sync;
 pub mod raw_async;
 pub mod raw_sync;
+#[cfg(feature = "shrink")]
 pub mod vhd;
+#[cfg(feature = "shrink")]
 pub mod vhdx_sync;
 
 use crate::async_io::{AsyncIo, AsyncIoError, AsyncIoResult};
@@ -672,6 +677,7 @@ pub enum ImageType {
 
 const QCOW_MAGIC: u32 = 0x5146_49fb;
 const VHDX_SIGN: u64 = 0x656C_6966_7864_6876;
+const VHD_COOKIE: u64 = 0x636f_6e65_6374_6978;
 
 /// Determine image type through file parsing.
 pub fn detect_image_type(f: &mut File) -> std::io::Result<ImageType> {
@@ -688,7 +694,8 @@ pub fn detect_image_type(f: &mut File) -> std::io::Result<ImageType> {
     // Check 4 first bytes to get the header value and determine the image type
     let image_type = if u32::from_be_bytes(s.data[0..4].try_into().unwrap()) == QCOW_MAGIC {
         ImageType::Qcow2
-    } else if vhd::is_fixed_vhd(f)? {
+    } else if u64::from_be_bytes(s.data[0..8].try_into().unwrap()) == VHD_COOKIE { 
+    //} else if vhd::is_fixed_vhd(f)? {
         ImageType::FixedVhd
     } else if u64::from_le_bytes(s.data[0..8].try_into().unwrap()) == VHDX_SIGN {
         ImageType::Vhdx

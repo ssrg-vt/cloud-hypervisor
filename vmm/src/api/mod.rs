@@ -34,9 +34,12 @@ pub use self::http::start_http_path_thread;
 pub mod http;
 pub mod http_endpoint;
 
+#[cfg(feature = "shrink")]
 use crate::config::{
-    DeviceConfig, DiskConfig, FsConfig, NetConfig, PmemConfig, RestoreConfig, UserDeviceConfig,
-    VdpaConfig, VmConfig, VsockConfig,
+    DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,
+};
+use crate::config::{
+    DeviceConfig, RestoreConfig, UserDeviceConfig,VmConfig,
 };
 use crate::device_tree::DeviceTree;
 use crate::vm::{Error as VmError, VmState};
@@ -276,30 +279,38 @@ pub enum ApiRequest {
     /// Resize the memory zone.
     VmResizeZone(Arc<VmResizeZoneData>, Sender<ApiResponse>),
 
+    #[cfg(target_arch = "vhost_user")]
     /// Add a device to the VM.
     VmAddDevice(Arc<DeviceConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "vfio_user")]
     /// Add a user device to the VM.
     VmAddUserDevice(Arc<UserDeviceConfig>, Sender<ApiResponse>),
 
     /// Remove a device from the VM.
     VmRemoveDevice(Arc<VmRemoveDeviceData>, Sender<ApiResponse>),
 
+    #[cfg(target_arch = "shrink")]
     /// Add a disk to the VM.
     VmAddDisk(Arc<DiskConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "shrink")]
     /// Add a fs to the VM.
     VmAddFs(Arc<FsConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "shrink")]
     /// Add a pmem device to the VM.
     VmAddPmem(Arc<PmemConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "shrink")]
     /// Add a network device to the VM.
     VmAddNet(Arc<NetConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "shrink")]
     /// Add a vDPA device to the VM.
     VmAddVdpa(Arc<VdpaConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "shrink")]
     /// Add a vsock device to the VM.
     VmAddVsock(Arc<VsockConfig>, Sender<ApiResponse>),
 
@@ -362,27 +373,35 @@ pub enum VmAction {
     /// Return VM counters
     Counters,
 
+    #[cfg(feature = "vfio_user")]
     /// Add VFIO device
     AddDevice(Arc<DeviceConfig>),
 
+    #[cfg(target_arch = "shrink")]
     /// Add disk
     AddDisk(Arc<DiskConfig>),
 
+    #[cfg(feature = "shrink")]
     /// Add filesystem
     AddFs(Arc<FsConfig>),
 
+    #[cfg(feature = "shrink")]
     /// Add pmem
     AddPmem(Arc<PmemConfig>),
 
+    #[cfg(feature = "shrink")]
     /// Add network
     AddNet(Arc<NetConfig>),
 
+    #[cfg(feature = "shrink")]
     /// Add vdpa
     AddVdpa(Arc<VdpaConfig>),
 
+    #[cfg(feature = "shrink")]
     /// Add vsock
     AddVsock(Arc<VsockConfig>),
 
+    #[cfg(feature = "vfio_user")]
     /// Add user  device
     AddUserDevice(Arc<UserDeviceConfig>),
 
@@ -427,13 +446,21 @@ fn vm_action(
         Pause => ApiRequest::VmPause(response_sender),
         Resume => ApiRequest::VmResume(response_sender),
         Counters => ApiRequest::VmCounters(response_sender),
+        #[cfg(target_arch = "vhost_user")]
         AddDevice(v) => ApiRequest::VmAddDevice(v, response_sender),
+        #[cfg(target_arch = "shrink")]
         AddDisk(v) => ApiRequest::VmAddDisk(v, response_sender),
+        #[cfg(feature = "shrink")]
         AddFs(v) => ApiRequest::VmAddFs(v, response_sender),
+        #[cfg(feature = "shrink")]
         AddPmem(v) => ApiRequest::VmAddPmem(v, response_sender),
+        #[cfg(feature = "shrink")]
         AddNet(v) => ApiRequest::VmAddNet(v, response_sender),
+        #[cfg(feature = "shrink")]
         AddVdpa(v) => ApiRequest::VmAddVdpa(v, response_sender),
+        #[cfg(feature = "shrink")]
         AddVsock(v) => ApiRequest::VmAddVsock(v, response_sender),
+        #[cfg(feature = "vfio_user")]
         AddUserDevice(v) => ApiRequest::VmAddUserDevice(v, response_sender),
         RemoveDevice(v) => ApiRequest::VmRemoveDevice(v, response_sender),
         Resize(v) => ApiRequest::VmResize(v, response_sender),
@@ -588,6 +615,7 @@ pub fn vm_resize_zone(
     vm_action(api_evt, api_sender, VmAction::ResizeZone(data))
 }
 
+#[cfg(feature = "vfio_user")]
 pub fn vm_add_device(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -596,6 +624,7 @@ pub fn vm_add_device(
     vm_action(api_evt, api_sender, VmAction::AddDevice(data))
 }
 
+#[cfg(feature = "vfio_user")]
 pub fn vm_add_user_device(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -612,6 +641,7 @@ pub fn vm_remove_device(
     vm_action(api_evt, api_sender, VmAction::RemoveDevice(data))
 }
 
+#[cfg(target_arch = "shrink")]
 pub fn vm_add_disk(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -620,6 +650,7 @@ pub fn vm_add_disk(
     vm_action(api_evt, api_sender, VmAction::AddDisk(data))
 }
 
+#[cfg(feature = "shrink")]
 pub fn vm_add_fs(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -628,6 +659,7 @@ pub fn vm_add_fs(
     vm_action(api_evt, api_sender, VmAction::AddFs(data))
 }
 
+#[cfg(feature = "shrink")]
 pub fn vm_add_pmem(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -636,6 +668,7 @@ pub fn vm_add_pmem(
     vm_action(api_evt, api_sender, VmAction::AddPmem(data))
 }
 
+#[cfg(feature = "shrink")]
 pub fn vm_add_net(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -644,6 +677,7 @@ pub fn vm_add_net(
     vm_action(api_evt, api_sender, VmAction::AddNet(data))
 }
 
+#[cfg(feature = "shrink")]
 pub fn vm_add_vdpa(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -652,6 +686,7 @@ pub fn vm_add_vdpa(
     vm_action(api_evt, api_sender, VmAction::AddVdpa(data))
 }
 
+#[cfg(feature = "shrink")]
 pub fn vm_add_vsock(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,

@@ -8,10 +8,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 //
-
+ 
+#[cfg(feature = "shrink")]
+use crate::config::{DiskConfig, FsConfig, PmemConfig, VdpaConfig, NetConfig, VhostMode, VsockConfig};
 use crate::config::{
-    ConsoleOutputMode, DeviceConfig, DiskConfig, FsConfig, NetConfig, PmemConfig, UserDeviceConfig,
-    VdpaConfig, VhostMode, VmConfig, VsockConfig,
+    ConsoleOutputMode, DeviceConfig, UserDeviceConfig, VmConfig,
 };
 use crate::device_tree::{DeviceNode, DeviceTree};
 #[cfg(feature = "kvm")]
@@ -40,10 +41,16 @@ use arch::layout::{APIC_START, IOAPIC_SIZE, IOAPIC_START};
 use arch::NumaNodes;
 #[cfg(target_arch = "aarch64")]
 use arch::{DeviceType, MmioDeviceInfo};
+#[cfg(target_arch = "shrink")]
 use block_util::{
     async_io::DiskFile, block_io_uring_is_supported, detect_image_type,
+    raw_async::RawFileDisk, raw_sync::RawFileDiskSync, ImageType,
+};
+
+#[cfg(target_arch = "shrink")]
+use block_util::{
     fixed_vhd_async::FixedVhdDiskAsync, fixed_vhd_sync::FixedVhdDiskSync, qcow_sync::QcowDiskSync,
-    raw_async::RawFileDisk, raw_sync::RawFileDiskSync, vhdx_sync::VhdxDiskSync, ImageType,
+    vhdx_sync::VhdxDiskSync, 
 };
 #[cfg(target_arch = "aarch64")]
 use devices::gic;
@@ -61,10 +68,11 @@ use hypervisor::kvm_ioctls::*;
 use hypervisor::DeviceFd;
 #[cfg(feature = "mshv")]
 use hypervisor::IoEventAddress;
+#[cfg(feature = "shrink")]
 use libc::{
-    cfmakeraw, isatty, tcgetattr, tcsetattr, termios, MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED,
-    O_TMPFILE, PROT_READ, PROT_WRITE, TCSANOW,
+    MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED, O_TMPFILE, PROT_READ, PROT_WRITE,
 };
+use libc::{cfmakeraw, isatty, tcgetattr, tcsetattr, termios, TCSANOW,};
 #[cfg(target_arch = "x86_64")]
 use pci::PciConfigIo;
 use pci::{
@@ -75,7 +83,9 @@ use seccompiler::SeccompAction;
 use std::collections::HashMap;
 use std::convert::TryInto;
 use std::fs::{read_link, File, OpenOptions};
-use std::io::{self, stdout, Seek, SeekFrom};
+use std::io::{self, stdout};
+#[cfg(feature = "shrink")]
+use std::io::{Seek, SeekFrom};
 use std::mem::zeroed;
 use std::num::Wrapping;
 use std::os::unix::fs::OpenOptionsExt;
@@ -86,10 +96,13 @@ use std::sync::{Arc, Mutex};
 use vfio_ioctls::{VfioContainer, VfioDevice};
 use virtio_devices::transport::VirtioPciDevice;
 use virtio_devices::transport::VirtioTransport;
+#[cfg(target_arch = "vhost_user")]
 use virtio_devices::vhost_user::VhostUserConfig;
-use virtio_devices::{AccessPlatformMapping, VdpaDmaMapping, VirtioMemMappingSource};
+use virtio_devices::{VirtioMemMappingSource};
+use virtio_devices::{AccessPlatformMapping};
 use virtio_devices::{Endpoint, IommuMapping};
-use virtio_devices::{VirtioSharedMemory, VirtioSharedMemoryList};
+#[cfg(feature = "shrink")]
+use virtio_devices::{VdpaDmaMapping, VirtioSharedMemory, VirtioSharedMemoryList};
 use vm_allocator::{AddressAllocator, SystemAllocator};
 use vm_device::dma_mapping::vfio::VfioDmaMapping;
 use vm_device::dma_mapping::ExternalDmaMapping;
@@ -97,11 +110,14 @@ use vm_device::interrupt::{
     InterruptIndex, InterruptManager, LegacyIrqGroupConfig, MsiIrqGroupConfig,
 };
 use vm_device::{Bus, BusDevice, Resource};
+#[cfg(feature = "shrink")]
 use vm_memory::guest_memory::FileOffset;
 #[cfg(target_arch = "aarch64")]
 use vm_memory::GuestMemoryAtomic;
 use vm_memory::GuestMemoryRegion;
-use vm_memory::{Address, GuestAddress, GuestUsize, MmapRegion};
+use vm_memory::{Address, GuestAddress, GuestUsize};
+#[cfg(feature = "shrink")]
+use vm_memory::MmapRegion;
 #[cfg(target_arch = "x86_64")]
 use vm_memory::{GuestAddressSpace, GuestMemory};
 use vm_migration::{
@@ -128,13 +144,21 @@ const GPIO_DEVICE_NAME_PREFIX: &str = "_gpio";
 
 const CONSOLE_DEVICE_NAME: &str = "_console";
 const DISK_DEVICE_NAME_PREFIX: &str = "_disk";
+#[cfg(feature = "shrink")]
 const FS_DEVICE_NAME_PREFIX: &str = "_fs";
+#[cfg(feature = "shrink")]
 const BALLOON_DEVICE_NAME: &str = "_balloon";
+#[cfg(feature = "shrink")]
 const NET_DEVICE_NAME_PREFIX: &str = "_net";
+#[cfg(feature = "shrink")]
 const PMEM_DEVICE_NAME_PREFIX: &str = "_pmem";
+#[cfg(feature = "shrink")]
 const RNG_DEVICE_NAME: &str = "_rng";
+#[cfg(feature = "shrink")]
 const VDPA_DEVICE_NAME_PREFIX: &str = "_vdpa";
+#[cfg(feature = "shrink")]
 const VSOCK_DEVICE_NAME_PREFIX: &str = "_vsock";
+#[cfg(feature = "shrink")]
 const WATCHDOG_DEVICE_NAME: &str = "_watchdog";
 
 const IOMMU_DEVICE_NAME: &str = "_iommu";
@@ -150,6 +174,7 @@ pub enum DeviceManagerError {
     /// Cannot open disk path
     Disk(io::Error),
 
+    #[cfg(target_arch = "vhost_user")]
     /// Cannot create vhost-user-net device
     CreateVhostUserNet(virtio_devices::vhost_user::Error),
 
@@ -165,12 +190,14 @@ pub enum DeviceManagerError {
     /// Cannot create virtio-rng device
     CreateVirtioRng(io::Error),
 
+    #[cfg(target_arch = "vhost_user")]
     /// Cannot create virtio-fs device
     CreateVirtioFs(virtio_devices::vhost_user::Error),
 
     /// Virtio-fs device was created without a socket.
     NoVirtioFsSock,
 
+    #[cfg(target_arch = "vhost_user")]
     /// Cannot create vhost-user-blk device
     CreateVhostUserBlk(virtio_devices::vhost_user::Error),
 
@@ -204,7 +231,9 @@ pub enum DeviceManagerError {
     /// Failed to parse disk image format
     DetectImageType(io::Error),
 
+
     /// Cannot open qcow disk path
+    #[cfg(feature = "shrink")]
     QcowDeviceCreate(qcow::Error),
 
     /// Cannot create serial manager
@@ -434,9 +463,11 @@ pub enum DeviceManagerError {
     CreateFixedVhdDiskSync(io::Error),
 
     /// Failed to create QcowDiskSync
+    #[cfg(feature = "shrink")]
     CreateQcowDiskSync(qcow::Error),
 
     /// Failed to create FixedVhdxDiskSync
+    #[cfg(feature = "shrink")]
     CreateFixedVhdxDiskSync(vhdx::vhdx::VhdxError),
 
     /// Failed to add DMA mapping handler to virtio-mem device.
@@ -914,6 +945,7 @@ pub struct DeviceManager {
 
     selected_segment: usize,
 
+    //#[cfg(feature = "shrink")]
     // Possible handle to the virtio-mem device
     virtio_mem_devices: Vec<Arc<Mutex<virtio_devices::Mem>>>,
 
@@ -1065,6 +1097,7 @@ impl DeviceManager {
             serial_manager: None,
             console_pty: None,
             console_resize_pipe: None,
+            //#[cfg(feature = "shrink")]
             virtio_mem_devices: Vec::new(),
             #[cfg(target_arch = "aarch64")]
             gpio_device: None,
@@ -1168,8 +1201,11 @@ impl DeviceManager {
 
         self.legacy_interrupt_manager = Some(legacy_interrupt_manager);
 
+        
+        #[cfg(feature = "shrink")]
         virtio_devices.append(&mut self.make_virtio_devices()?);
 
+        #[cfg(target_arch = "vhost_user")]
         self.add_pci_devices(virtio_devices.clone())?;
 
         self.virtio_devices = virtio_devices;
@@ -1210,6 +1246,7 @@ impl DeviceManager {
     }
 
     #[allow(unused_variables)]
+    #[cfg(feature = "vhost_user")]
     fn add_pci_devices(
         &mut self,
         virtio_devices: Vec<MetaVirtioDevice>,
@@ -1265,8 +1302,11 @@ impl DeviceManager {
                 }
             }
 
-            let mut vfio_iommu_device_ids = self.add_vfio_devices()?;
-            iommu_attached_devices.append(&mut vfio_iommu_device_ids);
+            #[cfg(feature = "vhost_user")]
+            {
+                let mut vfio_iommu_device_ids = self.add_vfio_devices()?;
+                iommu_attached_devices.append(&mut vfio_iommu_device_ids);
+            }
 
             let mut vfio_user_iommu_device_ids = self.add_user_devices()?;
             iommu_attached_devices.append(&mut vfio_user_iommu_device_ids);
@@ -1966,6 +2006,8 @@ impl DeviceManager {
         Ok(Arc::new(Console { console_resizer }))
     }
 
+
+    #[cfg(feature = "shrink")]
     fn make_virtio_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices: Vec<MetaVirtioDevice> = Vec::new();
 
@@ -1997,6 +2039,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(target_arch = "shrink")]
     // Cache whether io_uring is supported to avoid probing for very block device
     fn io_uring_is_supported(&mut self) -> bool {
         if let Some(supported) = self.io_uring_supported {
@@ -2008,6 +2051,7 @@ impl DeviceManager {
         supported
     }
 
+    #[cfg(target_arch = "shrink")]
     fn make_virtio_block_device(
         &mut self,
         disk_cfg: &mut DiskConfig,
@@ -2084,6 +2128,7 @@ impl DeviceManager {
                 detect_image_type(&mut file).map_err(DeviceManagerError::DetectImageType)?;
 
             let image = match image_type {
+                #[cfg(feature = "shrink")]
                 ImageType::FixedVhd => {
                     // Use asynchronous backend relying on io_uring if the
                     // syscalls are supported.
@@ -2112,6 +2157,7 @@ impl DeviceManager {
                         Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>
                     }
                 }
+                #[cfg(feature = "shrink")]
                 ImageType::Qcow2 => {
                     info!("Using synchronous QCOW disk file");
                     Box::new(
@@ -2119,12 +2165,17 @@ impl DeviceManager {
                             .map_err(DeviceManagerError::CreateQcowDiskSync)?,
                     ) as Box<dyn DiskFile>
                 }
+                #[cfg(feature = "shrink")]
                 ImageType::Vhdx => {
                     info!("Using synchronous VHDX disk file");
                     Box::new(
                         VhdxDiskSync::new(file)
                             .map_err(DeviceManagerError::CreateFixedVhdxDiskSync)?,
                     ) as Box<dyn DiskFile>
+                }
+                _=> {
+                    info!("Unsupported disk format!");
+                    return Err(DeviceManagerError::UnknownDeviceId("1234".to_string()));
                 }
             };
 
@@ -2171,6 +2222,7 @@ impl DeviceManager {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_block_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2185,6 +2237,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_net_device(
         &mut self,
         net_cfg: &mut NetConfig,
@@ -2322,7 +2375,8 @@ impl DeviceManager {
             })
         }
     }
-
+ 
+    #[cfg(feature = "shrink")]
     /// Add virto-net and vhost-user-net devices
     fn make_virtio_net_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
@@ -2337,6 +2391,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_rng_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2379,6 +2434,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_fs_device(
         &mut self,
         fs_cfg: &mut FsConfig,
@@ -2533,6 +2589,7 @@ impl DeviceManager {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_fs_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2547,6 +2604,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_pmem_device(
         &mut self,
         pmem_cfg: &mut PmemConfig,
@@ -2717,6 +2775,7 @@ impl DeviceManager {
         })
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_pmem_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
         // Add virtio-pmem if required
@@ -2731,6 +2790,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_vsock_device(
         &mut self,
         vsock_cfg: &mut VsockConfig,
@@ -2786,6 +2846,7 @@ impl DeviceManager {
         })
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_vsock_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2797,7 +2858,8 @@ impl DeviceManager {
 
         Ok(devices)
     }
-
+  
+    #[cfg(feature = "shrink")]
     fn make_virtio_mem_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2854,6 +2916,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_balloon_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2895,6 +2958,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_virtio_watchdog_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2933,6 +2997,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "shrink")]
     fn make_vdpa_device(
         &mut self,
         vdpa_cfg: &mut VdpaConfig,
@@ -2982,6 +3047,7 @@ impl DeviceManager {
         })
     }
 
+    #[cfg(feature = "shrink")]
     fn make_vdpa_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
         // Add vdpa if required
@@ -3017,6 +3083,7 @@ impl DeviceManager {
         Err(DeviceManagerError::NoAvailableDeviceName)
     }
 
+    #[cfg(feature = "shrink")]
     fn add_passthrough_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3068,6 +3135,7 @@ impl DeviceManager {
         ))
     }
 
+    #[cfg(target_arch = "vhost_user")]
     fn add_vfio_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3277,6 +3345,7 @@ impl DeviceManager {
         Ok(new_resources)
     }
 
+    #[cfg(feature = "vhost_user")]
     fn add_vfio_devices(&mut self) -> DeviceManagerResult<Vec<PciBdf>> {
         let mut iommu_attached_device_ids = Vec::new();
         let mut devices = self.config.lock().unwrap().devices.clone();
@@ -3296,6 +3365,7 @@ impl DeviceManager {
         Ok(iommu_attached_device_ids)
     }
 
+    #[cfg(feature = "vhost_user")]
     fn add_vfio_user_device(
         &mut self,
         device_cfg: &mut UserDeviceConfig,
@@ -3397,6 +3467,7 @@ impl DeviceManager {
         Ok((pci_device_bdf, vfio_user_name))
     }
 
+    #[cfg(feature = "vhost_user")]
     fn add_user_devices(&mut self) -> DeviceManagerResult<Vec<PciBdf>> {
         let mut user_devices = self.config.lock().unwrap().user_devices.clone();
 
@@ -3697,6 +3768,7 @@ impl DeviceManager {
             .map_err(DeviceManagerError::HotPlugNotification);
     }
 
+    #[cfg(target_arch = "vhost_user")]
     pub fn add_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3716,6 +3788,7 @@ impl DeviceManager {
         })
     }
 
+    #[cfg(target_arch = "vfio_user")]
     pub fn add_user_device(
         &mut self,
         device_cfg: &mut UserDeviceConfig,
@@ -3961,6 +4034,7 @@ impl DeviceManager {
         Ok(())
     }
 
+    #[cfg(feature = "shrink")]
     fn hotplug_virtio_pci_device(
         &mut self,
         handle: MetaVirtioDevice,
@@ -4006,6 +4080,7 @@ impl DeviceManager {
             .unwrap_or_default()
     }
 
+    #[cfg(target_arch = "shrink")]
     pub fn add_disk(&mut self, disk_cfg: &mut DiskConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if disk_cfg.iommu && !self.is_iommu_segment(disk_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4015,11 +4090,13 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_fs(&mut self, fs_cfg: &mut FsConfig) -> DeviceManagerResult<PciDeviceInfo> {
         let device = self.make_virtio_fs_device(fs_cfg)?;
         self.hotplug_virtio_pci_device(device)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_pmem(&mut self, pmem_cfg: &mut PmemConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if pmem_cfg.iommu && !self.is_iommu_segment(pmem_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4029,6 +4106,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_net(&mut self, net_cfg: &mut NetConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if net_cfg.iommu && !self.is_iommu_segment(net_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4038,6 +4116,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_vdpa(&mut self, vdpa_cfg: &mut VdpaConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if vdpa_cfg.iommu && !self.is_iommu_segment(vdpa_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4047,6 +4126,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
+    #[cfg(feature = "shrink")]
     pub fn add_vsock(&mut self, vsock_cfg: &mut VsockConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if vsock_cfg.iommu && !self.is_iommu_segment(vsock_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4177,6 +4257,7 @@ impl DeviceManager {
     }
 }
 
+#[cfg(feature = "shrink")]
 fn numa_node_id_from_memory_zone_id(numa_nodes: &NumaNodes, memory_zone_id: &str) -> Option<u32> {
     for (numa_node_id, numa_node) in numa_nodes.iter() {
         if numa_node.memory_zones.contains(&memory_zone_id.to_owned()) {

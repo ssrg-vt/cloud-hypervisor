@@ -16,9 +16,13 @@ use crate::api::{
     ApiError, ApiRequest, ApiResponse, ApiResponsePayload, VmInfo, VmReceiveMigrationData,
     VmSendMigrationData, VmmPingResponse,
 };
+#[cfg(feature = "shrink")]
 use crate::config::{
-    add_to_config, DeviceConfig, DiskConfig, FsConfig, NetConfig, PmemConfig, RestoreConfig,
-    UserDeviceConfig, VdpaConfig, VmConfig, VsockConfig,
+    DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,
+};
+use crate::config::{
+    add_to_config, DeviceConfig, RestoreConfig,
+    UserDeviceConfig, VmConfig,
 };
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 use crate::migration::get_vm_snapshot;
@@ -746,6 +750,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(target_arch = "vhost_user")]
     fn vm_add_device(
         &mut self,
         device_cfg: DeviceConfig,
@@ -775,6 +780,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "vfio_user")]
     fn vm_add_user_device(
         &mut self,
         device_cfg: UserDeviceConfig,
@@ -817,6 +823,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(target_arch = "shrink")]
     fn vm_add_disk(&mut self, disk_cfg: DiskConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -843,6 +850,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn vm_add_fs(&mut self, fs_cfg: FsConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -869,6 +877,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn vm_add_pmem(&mut self, pmem_cfg: PmemConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -895,6 +904,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn vm_add_net(&mut self, net_cfg: NetConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -921,6 +931,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn vm_add_vdpa(&mut self, vdpa_cfg: VdpaConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -947,6 +958,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "shrink")]
     fn vm_add_vsock(&mut self, vsock_cfg: VsockConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -1715,6 +1727,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(target_arch = "vhost_user")]
                             ApiRequest::VmAddDevice(add_device_data, sender) => {
                                 let response = self
                                     .vm_add_device(add_device_data.as_ref().clone())
@@ -1722,6 +1735,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "vfio_user")]
                             ApiRequest::VmAddUserDevice(add_device_data, sender) => {
                                 let response = self
                                     .vm_add_user_device(add_device_data.as_ref().clone())
@@ -1736,6 +1750,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(target_arch = "shrink")]
                             ApiRequest::VmAddDisk(add_disk_data, sender) => {
                                 let response = self
                                     .vm_add_disk(add_disk_data.as_ref().clone())
@@ -1743,6 +1758,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "shrink")]
                             ApiRequest::VmAddFs(add_fs_data, sender) => {
                                 let response = self
                                     .vm_add_fs(add_fs_data.as_ref().clone())
@@ -1750,6 +1766,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "shrink")]
                             ApiRequest::VmAddPmem(add_pmem_data, sender) => {
                                 let response = self
                                     .vm_add_pmem(add_pmem_data.as_ref().clone())
@@ -1757,6 +1774,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "shrink")]
                             ApiRequest::VmAddNet(add_net_data, sender) => {
                                 let response = self
                                     .vm_add_net(add_net_data.as_ref().clone())
@@ -1764,6 +1782,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "shrink")]
                             ApiRequest::VmAddVdpa(add_vdpa_data, sender) => {
                                 let response = self
                                     .vm_add_vdpa(add_vdpa_data.as_ref().clone())
@@ -1771,6 +1790,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "shrink")]
                             ApiRequest::VmAddVsock(add_vsock_data, sender) => {
                                 let response = self
                                     .vm_add_vsock(add_vsock_data.as_ref().clone())

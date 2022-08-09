@@ -4,16 +4,21 @@
 //
 
 use crate::api::http::{error_response, EndpointHandler, HttpError};
+#[cfg(feature = "shrink")]
+use crate::api::{vm_add_fs, vm_add_net, vm_add_pmem, vm_add_vdpa, vm_add_vsock, vm_add_disk};
+#[cfg(feature = "vfio_user")]
+use crate::api::{vm_add_device, vm_add_user_device,}; 
 use crate::api::{
-    vm_add_device, vm_add_disk, vm_add_fs, vm_add_net, vm_add_pmem, vm_add_user_device,
-    vm_add_vdpa, vm_add_vsock, vm_boot, vm_counters, vm_create, vm_delete, vm_info, vm_pause,
-    vm_power_button, vm_reboot, vm_receive_migration, vm_remove_device, vm_resize, vm_resize_zone,
-    vm_restore, vm_resume, vm_send_migration, vm_shutdown, vm_snapshot, vmm_ping, vmm_shutdown,
-    ApiRequest, VmAction, VmConfig,
+    vm_boot, vm_counters, vm_create, vm_delete,
+    vm_info, vm_pause, vm_power_button, vm_reboot, vm_receive_migration, vm_remove_device, vm_resize,
+    vm_resize_zone, vm_restore, vm_resume, vm_send_migration, vm_shutdown, vm_snapshot, vmm_ping,
+    vmm_shutdown, ApiRequest, VmAction, VmConfig,
 };
+#[cfg(feature = "shrink")]
 use crate::config::NetConfig;
 use micro_http::{Body, Method, Request, Response, StatusCode, Version};
 use std::fs::File;
+#[cfg(feature = "shrink")]
 use std::os::unix::io::IntoRawFd;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -81,26 +86,31 @@ impl EndpointHandler for VmActionHandler {
         use VmAction::*;
         if let Some(body) = body {
             match self.action {
+                 #[cfg(feature = "vfio_user")]
                 AddDevice(_) => vm_add_device(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(target_arch = "shrink")]
                 AddDisk(_) => vm_add_disk(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(feature = "shrink")]
                 AddFs(_) => vm_add_fs(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(feature = "shrink")]
                 AddPmem(_) => vm_add_pmem(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(feature = "shrink")]
                 AddNet(_) => {
                     let mut net_cfg: NetConfig = serde_json::from_slice(body.raw())?;
                     // Update network config with optional files that might have
@@ -111,16 +121,19 @@ impl EndpointHandler for VmActionHandler {
                     }
                     vm_add_net(api_notifier, api_sender, Arc::new(net_cfg))
                 }
+                #[cfg(feature = "shrink")]
                 AddVdpa(_) => vm_add_vdpa(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(feature = "shrink")]
                 AddVsock(_) => vm_add_vsock(
                     api_notifier,
                     api_sender,
                     Arc::new(serde_json::from_slice(body.raw())?),
                 ),
+                #[cfg(feature = "vfio_user")]
                 AddUserDevice(_) => vm_add_user_device(
                     api_notifier,
                     api_sender,
