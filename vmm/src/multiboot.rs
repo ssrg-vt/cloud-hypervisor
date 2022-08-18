@@ -22,9 +22,7 @@ use std::mem::size_of;
 use std::result;
 use std::sync::Arc;
 use thiserror::Error;
-use vm_memory::{
-    Address, Bytes, GuestAddress, GuestMemory, GuestMemoryError,
-};
+use vm_memory::{Address, Bytes, GuestAddress, GuestMemory, GuestMemoryError};
 
 use crate::GuestMemoryMmap;
 use arch::layout::{BOOT_GDT_START, BOOT_IDT_START};
@@ -98,7 +96,9 @@ const MBI_MMAP_ADDR: usize = 48;
 const MBI_BOOTLOADER: usize = 64;
 
 const MMAP_SIZE: usize = 24;
+const MMAP_INFO_OFFSET: u32 = 0x9000; // Value choosen to keep it similar with QEMU
 const MULTIBOOT_INFO_SIZE: usize = 88;
+const MULTIBOOT_INFO_OFFSET: u64 = 0x9500; // Value choosen to keep it similar with QEMU
 
 const MULTIBOOT_FLAGS_MEMORY: u32 = 1 << 0;
 //const MULTIBOOT_FLAGS_BOOT_DEVICE: u32 = 1 << 1;
@@ -113,7 +113,6 @@ const MULTIBOOT_INFO_FLAGS: u32 = MULTIBOOT_FLAGS_MEMORY
     | MULTIBOOT_FLAGS_BOOTLOADER;
 
 const BOOTLOADER_NAME: &str = "Cloud-Hypervisor\0";
-//const ADDR_E820_MAP: u32 = 0x9000;
 
 const BOOT_GDT_MAX: usize = 5;
 #[repr(packed)]
@@ -217,7 +216,6 @@ impl Multiboot {
 
         let mem_kernel_offset: u32;
         let mem_kernel_end: u32;
-        let mem_multiboot_info_offset: u64;
 
         if mbh.flags & MULTIBOOT_HEADER_HAS_VBE == 0u32
             && mbh.flags & MULTIBOOT_HEADER_HAS_ADDR != 0u32
@@ -233,7 +231,7 @@ impl Multiboot {
             mem_kernel_offset = mbh.load_addr;
             let kernel_text_offset = header_start - (mbh.header_addr - mbh.load_addr);
 
-            let text_and_data_size:u32 = if mbh.load_end_addr == 0 {
+            let text_and_data_size: u32 = if mbh.load_end_addr == 0 {
                 if (image_size as u32) < kernel_text_offset {
                     return Err(Error::InvalidKernelImageSize);
                 }
@@ -344,11 +342,9 @@ impl Multiboot {
 
             let mut mmap_buffer = [0; MMAP_SIZE];
             mmap_info.get_mmap_as_buffer(&mut mmap_buffer);
-            let mem_mmap_info_offset =
-                mem_bootloader_name_offset + BOOTLOADER_NAME.len() as u64 + 1;
             guest_mem
                 .read_exact_from(
-                    GuestAddress(mem_mmap_info_offset),
+                    GuestAddress(MMAP_INFO_OFFSET as u64),
                     &mut mmap_buffer.as_ref(),
                     size_of::<MmapInfo>(),
                 )
@@ -357,7 +353,7 @@ impl Multiboot {
             // Write the mmap address location at the guest memroy to the multiboot_info buffer
             LittleEndian::write_u32(
                 &mut multiboot_info[MBI_MMAP_ADDR..MBI_MMAP_ADDR + 4],
-                mem_mmap_info_offset as u32,
+                MMAP_INFO_OFFSET,
             );
 
             // Write the mmap info length at the guest memroy to the multiboot_info buffer
@@ -367,20 +363,16 @@ impl Multiboot {
             );
 
             // Wrtie multiboot info buffer to guest memory
-            mem_multiboot_info_offset = align_up(
-                mem_mmap_info_offset + size_of::<MmapInfo>() as u64,
-                PAGE_SIZE as u64,
-            )?;
             guest_mem
                 .read_exact_from(
-                    GuestAddress(mem_multiboot_info_offset),
+                    GuestAddress(MULTIBOOT_INFO_OFFSET),
                     &mut multiboot_info.as_ref(),
                     MULTIBOOT_INFO_SIZE,
                 )
                 .map_err(Error::ReadKernelImage)?;
 
             return Ok(Multiboot {
-                mbi_start: mem_multiboot_info_offset,
+                mbi_start: MULTIBOOT_INFO_OFFSET,
                 entry_addr: mbh.entry_addr as u64,
             });
         }
