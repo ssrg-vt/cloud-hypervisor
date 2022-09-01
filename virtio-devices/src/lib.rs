@@ -23,12 +23,13 @@ use std::io;
 #[macro_use]
 mod device;
 pub mod balloon;
-//#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-block")]
 pub mod block;
 mod console;
 pub mod epoll_helper;
 mod iommu;
 pub mod mem;
+#[cfg(feature = "virtio-net")]
 pub mod net;
 mod pmem;
 mod rng;
@@ -41,14 +42,15 @@ pub mod vsock;
 pub mod watchdog;
 
 pub use self::balloon::*;
-//#[cfg(target_arch = "shrink")]
+#[cfg(feature = "virtio-block")]
 pub use self::block::*;
 pub use self::console::*;
 pub use self::device::*;
 pub use self::epoll_helper::*;
 pub use self::iommu::*;
 pub use self::mem::*;
-//pub use self::net::*;
+#[cfg(feature = "virtio-net")]
+pub use self::net::*;
 pub use self::pmem::*;
 pub use self::rng::*;
 pub use self::vdpa::*;
@@ -69,13 +71,17 @@ const DEVICE_FEATURES_OK: u32 = 0x08;
 const DEVICE_FAILED: u32 = 0x80;
 
 const VIRTIO_F_RING_INDIRECT_DESC: u32 = 28;
+#[cfg(feature = "virtio")]
 const VIRTIO_F_RING_EVENT_IDX: u32 = 29;
 const VIRTIO_F_VERSION_1: u32 = 32;
 const VIRTIO_F_IOMMU_PLATFORM: u32 = 33;
 const VIRTIO_F_IN_ORDER: u32 = 35;
+#[cfg(feature = "virtio")]
 const VIRTIO_F_ORDER_PLATFORM: u32 = 36;
 #[allow(dead_code)]
+#[cfg(feature = "virtio")]
 const VIRTIO_F_SR_IOV: u32 = 37;
+#[cfg(feature = "virtio")]
 const VIRTIO_F_NOTIFICATION_DATA: u32 = 38;
 
 #[derive(Debug)]
@@ -92,16 +98,16 @@ pub enum ActivateError {
     ThreadSpawn(std::io::Error),
     /// Failed to create Vhost-user interrupt eventfd
     VhostIrqCreate,
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     /// Failed to setup vhost-user-fs daemon.
     VhostUserFsSetup(vhost_user::Error),
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     /// Failed to setup vhost-user-net daemon.
     VhostUserNetSetup(vhost_user::Error),
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     /// Failed to setup vhost-user-blk daemon.
     VhostUserBlkSetup(vhost_user::Error),
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     /// Failed to reset vhost-user daemon.
     VhostUserReset(vhost_user::Error),
     /// Cannot create seccomp filter
@@ -121,9 +127,9 @@ pub enum Error {
     FailedSignalingUsedQueue(io::Error),
     IoError(io::Error),
     VdpaUpdateMemory(vdpa::Error),
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     VhostUserUpdateMemory(vhost_user::Error),
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     VhostUserAddMemoryRegion(vhost_user::Error),
     SetShmRegionsNotSupported,
     NetQueuePair(::net_util::NetQueuePairError),

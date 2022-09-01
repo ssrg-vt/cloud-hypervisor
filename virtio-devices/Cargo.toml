@@ -7,6 +7,9 @@ edition = "2021"
 [features]
 default = []
 mshv = []
+virtio-net = []
+virtio-block = []
+virtio-pmem = []
 
 [dependencies]
 anyhow = "1.0.57"

@@ -110,8 +110,8 @@ impl VhdFooter {
 
 /// Determine image type through file parsing.
 pub fn is_fixed_vhd(f: &mut File) -> std::io::Result<bool> {
-    #[cfg(feature = "shrink")]
-        return Ok(false);
+    #[cfg(feature = "vhd")]
+    return Ok(false);
     let footer = VhdFooter::new(f)?;
 
     // "conectix" => 0x636f6e6563746978

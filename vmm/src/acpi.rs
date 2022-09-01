@@ -16,6 +16,7 @@ use arch::DeviceType;
 use arch::NumaNodes;
 
 use bitflags::bitflags;
+#[cfg(feature = "virtio-mem")]
 use pci::PciBdf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -549,6 +550,7 @@ fn create_iort_table(pci_segments: &[PciSegment]) -> Sdt {
     iort
 }
 
+#[cfg(feature = "virtio-mem")]
 fn create_viot_table(iommu_bdf: &PciBdf, devices_bdf: &[PciBdf]) -> Sdt {
     // VIOT
     let mut viot = Sdt::new(*b"VIOT", 36, 0, *b"CLOUDH", *b"CHVIOT  ", 0);
@@ -739,6 +741,7 @@ pub fn create_acpi_tables(
     }
 
     // VIOT
+    #[cfg(feature = "virtio-mem")]
     if let Some((iommu_bdf, devices_bdf)) = device_manager.lock().unwrap().iommu_attached_devices()
     {
         let viot = create_viot_table(iommu_bdf, devices_bdf);

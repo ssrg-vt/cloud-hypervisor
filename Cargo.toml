@@ -51,7 +51,7 @@ test_infra = { path = "test_infra" }
 wait-timeout = "0.2.0"
 
 [features]
-default = ["common", "kvm", "shrink"]
+default = ["common", "kvm"]
 # Common features for all hypervisors
 common = ["fwdebug"]
 amx = ["vmm/amx"]
@@ -61,7 +61,9 @@ gdb = ["vmm/gdb"]
 kvm = ["vmm/kvm"]
 mshv = ["vmm/mshv"]
 tdx = ["vmm/tdx"]
-shrink = []
+virtio-net = ["vmm/virtio-net"]
+#virtio-block = ["vmm/virtio-block"]
+#virtio-pmem = ["vmm/virtio-pmem"]
 
 [workspace]
 members = [
@@ -80,7 +82,7 @@ members = [
 #    "qcow",
     "rate_limiter",
     "test_infra",
-    "vfio_user",
+#    "vfio_user",
 #    "vhdx",
     "vhost_user_block",
     "vhost_user_net",
@@ -88,6 +90,6 @@ members = [
     "vmm",
     "vm-allocator",
     "vm-device",
-    "vm-migration",
+#    "vm-migration",
     "vm-virtio"
 ]

@@ -12,12 +12,25 @@
 //
 
 use crate::config::NumaConfig;
-#[cfg(feature = "shrink")]
-use crate::config::{DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,};
+#[cfg(feature = "virtio")]
+use crate::config::add_to_config;
+#[cfg(any(feature = "vfio-device", feature = "vfio-user"))]
+use crate::config::UserDeviceConfig;
+#[cfg(feature = "vfio-user")]
+use crate::config::UserDeviceConfig;
 use crate::config::{
-    add_to_config, DeviceConfig, HotplugMethod,
-    UserDeviceConfig, ValidationError, VmConfig,
+    HotplugMethod, ValidationError, VmConfig,
 };
+#[cfg(feature = "virtio-block")]
+use crate::config::DiskConfig;
+#[cfg(feature = "virtio-fs")]
+use crate::config::FsConfig;
+#[cfg(feature = "virtio-net")]
+use crate::config::NetConfig;
+#[cfg(feature = "virtio-pmem")]
+use crate::config::PmemConfig;
+#[cfg(feature = "virtio-vsock")]
+use crate::config::VsockConfig;
 use crate::cpu;
 use crate::device_manager::{Console, DeviceManager, DeviceManagerError, PtyPair};
 use crate::device_tree::DeviceTree;
@@ -30,8 +43,10 @@ use crate::migration::{get_vm_snapshot, url_to_path, SNAPSHOT_CONFIG_FILE, SNAPS
 use crate::multiboot::{Error as MultibootError, Multiboot};
 use crate::seccomp_filters::{get_seccomp_filter, Thread};
 use crate::GuestMemoryMmap;
+#[cfg(feature = "virtio")]
+use crate::PciDeviceInfo;
 use crate::{
-    PciDeviceInfo, CPU_MANAGER_SNAPSHOT_ID, DEVICE_MANAGER_SNAPSHOT_ID, MEMORY_MANAGER_SNAPSHOT_ID,
+    CPU_MANAGER_SNAPSHOT_ID, DEVICE_MANAGER_SNAPSHOT_ID, MEMORY_MANAGER_SNAPSHOT_ID,
 };
 use anyhow::anyhow;
 use arch::get_host_cpu_phys_bits;
@@ -560,6 +575,7 @@ impl Vm {
         #[cfg(feature = "gdb")] vm_debug_evt: EventFd,
         seccomp_action: &SeccompAction,
         hypervisor: Arc<dyn hypervisor::Hypervisor>,
+        #[cfg(feature = "virtio")]
         activate_evt: EventFd,
         restoring: bool,
     ) -> Result<Self> {
@@ -591,9 +607,13 @@ impl Vm {
             memory_manager.clone(),
             &exit_evt,
             &reset_evt,
+            #[cfg(feature = "virtio")]
             seccomp_action.clone(),
+            #[cfg(feature = "virtio-mem")]
             numa_nodes.clone(),
+            #[cfg(feature = "virtio")]
             &activate_evt,
+            #[cfg(feature = "virtio")]
             force_iommu,
             restoring,
         )
@@ -773,9 +793,12 @@ impl Vm {
         #[cfg(feature = "gdb")] vm_debug_evt: EventFd,
         seccomp_action: &SeccompAction,
         hypervisor: Arc<dyn hypervisor::Hypervisor>,
+        #[cfg(feature = "virtio")]
         activate_evt: EventFd,
         serial_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")]
         console_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")]
         console_resize_pipe: Option<File>,
     ) -> Result<Self> {
         #[cfg(feature = "tdx")]
@@ -829,17 +852,27 @@ impl Vm {
             vm_debug_evt,
             seccomp_action,
             hypervisor,
+            #[cfg(feature = "virtio")]
             activate_evt,
             false,
         )?;
 
         // The device manager must create the devices from here as it is part
         // of the regular code path creating everything from scratch.
+        #[cfg(feature = "virtio-console")]
         new_vm
             .device_manager
             .lock()
             .unwrap()
             .create_devices(serial_pty, console_pty, console_resize_pipe)
+            .map_err(Error::DeviceManager)?;
+            
+        #[cfg(not(feature = "virtio-console"))]
+        new_vm
+            .device_manager
+            .lock()
+            .unwrap()
+            .create_devices(serial_pty)
             .map_err(Error::DeviceManager)?;
         Ok(new_vm)
     }
@@ -855,6 +888,7 @@ impl Vm {
         prefault: bool,
         seccomp_action: &SeccompAction,
         hypervisor: Arc<dyn hypervisor::Hypervisor>,
+        #[cfg(feature = "virtio")]
         activate_evt: EventFd,
     ) -> Result<Self> {
         hypervisor.check_required_extensions().unwrap();
@@ -903,6 +937,7 @@ impl Vm {
             vm_debug_evt,
             seccomp_action,
             hypervisor,
+            #[cfg(feature = "virtio")]
             activate_evt,
             true,
         )
@@ -916,6 +951,7 @@ impl Vm {
         #[cfg(feature = "gdb")] vm_debug_evt: EventFd,
         seccomp_action: &SeccompAction,
         hypervisor: Arc<dyn hypervisor::Hypervisor>,
+        #[cfg(feature = "virtio")]
         activate_evt: EventFd,
         memory_manager_data: &MemoryManagerSnapshotData,
         existing_memory_files: Option<HashMap<u32, File>>,
@@ -957,6 +993,7 @@ impl Vm {
             vm_debug_evt,
             seccomp_action,
             hypervisor,
+            #[cfg(feature = "virtio")]
             activate_evt,
             true,
         )
@@ -1277,10 +1314,12 @@ impl Vm {
         self.device_manager.lock().unwrap().serial_pty()
     }
 
+    #[cfg(feature = "virtio-console")]
     pub fn console_pty(&self) -> Option<PtyPair> {
         self.device_manager.lock().unwrap().console_pty()
     }
 
+    #[cfg(feature = "virtio-console")]
     pub fn console_resize_pipe(&self) -> Option<Arc<File>> {
         self.device_manager.lock().unwrap().console_resize_pipe()
     }
@@ -1398,6 +1437,7 @@ impl Vm {
             }
         }
 
+        #[cfg(feature = "virtio-balloon")]
         if let Some(desired_balloon) = desired_balloon {
             self.device_manager
                 .lock()
@@ -1453,7 +1493,7 @@ impl Vm {
         Err(Error::ResizeZone)
     }
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vfio-device")]
     pub fn add_device(&mut self, mut device_cfg: DeviceConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1478,7 +1518,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "vfio_user")]
+    #[cfg(feature = "vfio-user")]
     pub fn add_user_device(&mut self, mut device_cfg: UserDeviceConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1559,7 +1599,7 @@ impl Vm {
         Ok(())
     }
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     pub fn add_disk(&mut self, mut disk_cfg: DiskConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1584,7 +1624,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     pub fn add_fs(&mut self, mut fs_cfg: FsConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1609,7 +1649,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     pub fn add_pmem(&mut self, mut pmem_cfg: PmemConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1634,7 +1674,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     pub fn add_net(&mut self, mut net_cfg: NetConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1659,7 +1699,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vdpa")]
     pub fn add_vdpa(&mut self, mut vdpa_cfg: VdpaConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -1684,7 +1724,7 @@ impl Vm {
         Ok(pci_device_info)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     pub fn add_vsock(&mut self, mut vsock_cfg: VsockConfig) -> Result<PciDeviceInfo> {
         let pci_device_info = self
             .device_manager
@@ -2371,6 +2411,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg(feature = "virtio-balloon")]
     /// Gets the actual size of the balloon.
     pub fn balloon_size(&self) -> u64 {
         self.device_manager.lock().unwrap().balloon_size()

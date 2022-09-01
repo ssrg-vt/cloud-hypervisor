@@ -11,7 +11,9 @@ mod configuration;
 mod device;
 mod msi;
 mod msix;
+#[cfg(feature = "vfrio-user")]
 mod vfio;
+#[cfg(feature = "vfrio-user")]
 mod vfio_user;
 
 pub use self::bus::{PciBus, PciConfigIo, PciConfigMmio, PciRoot, PciRootError};
@@ -25,7 +27,9 @@ pub use self::device::{
 };
 pub use self::msi::{msi_num_enabled_vectors, MsiCap, MsiConfig};
 pub use self::msix::{MsixCap, MsixConfig, MsixTableEntry, MSIX_TABLE_ENTRY_SIZE};
+#[cfg(feature = "vfrio-user")]
 pub use self::vfio::{VfioPciDevice, VfioPciError};
+#[cfg(feature = "vfrio-user")]
 pub use self::vfio_user::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
 use serde::de::Visitor;
 use std::fmt::{self, Display};

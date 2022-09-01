@@ -48,8 +48,10 @@ enum Error {
     VmCreate(vmm::api::ApiError),
     #[error("Error booting VM: {0:?}")]
     VmBoot(vmm::api::ApiError),
+    #[cfg(feature = "migration")]
     #[error("Error restoring VM: {0:?}")]
     VmRestore(vmm::api::ApiError),
+    #[cfg(feature = "migration")]
     #[error("Error parsing restore: {0}")]
     ParsingRestore(vmm::config::Error),
     #[error("Failed to join on VMM thread: {0:?}")]
@@ -590,6 +592,7 @@ fn start_vmm(cmd_arguments: ArgMatches) -> Result<Option<String>, Error> {
         .map_err(Error::VmCreate)?;
         vmm::api::vm_boot(api_evt.try_clone().unwrap(), sender).map_err(Error::VmBoot)?;
     } else if let Some(restore_params) = cmd_arguments.value_of("restore") {
+        #[cfg(feature = "migration")]
         vmm::api::vm_restore(
             api_evt.try_clone().unwrap(),
             api_request_sender,

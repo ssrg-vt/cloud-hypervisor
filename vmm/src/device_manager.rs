@@ -9,11 +9,29 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 //
  
-#[cfg(feature = "shrink")]
-use crate::config::{DiskConfig, FsConfig, PmemConfig, VdpaConfig, NetConfig, VhostMode, VsockConfig};
 use crate::config::{
-    ConsoleOutputMode, DeviceConfig, UserDeviceConfig, VmConfig,
+    ConsoleOutputMode, VmConfig,
 };
+#[cfg(feature = "virtio-block")]
+use crate::config::DiskConfig;
+#[cfg(feature = "virtio-fs")]
+use crate::config::FsConfig;
+#[cfg(feature = "virtio-net")]
+use crate::config::NetConfig;
+#[cfg(feature = "virtio-pmem")]
+use crate::config::PmemConfig;
+#[cfg(feature = "vfio-device")]
+use crate::config::DeviceConfig;
+#[cfg(feature = "vhost-user")]
+use crate::config::VhostMode;
+#[cfg(feature = "virtio-vpda")]
+use crate::config::VdpaConfig;
+#[cfg(feature = "vfio-device")]
+use crate::config::UserDeviceConfig;
+#[cfg(feature = "virtio-vsock")]
+use crate::config::VsockConfig;
+#[cfg(feature = "migration")]
+use crate::config::RestoreConfig;
 use crate::device_tree::{DeviceNode, DeviceTree};
 #[cfg(feature = "kvm")]
 use crate::interrupt::kvm::KvmMsiInterruptManager as MsiInterruptManager;
@@ -23,12 +41,16 @@ use crate::interrupt::LegacyUserspaceInterruptManager;
 use crate::memory_manager::MEMORY_MANAGER_ACPI_SIZE;
 use crate::memory_manager::{Error as MemoryManagerError, MemoryManager};
 use crate::pci_segment::PciSegment;
-use crate::seccomp_filters::{get_seccomp_filter, Thread};
+#[cfg(feature = "virtio-console")]
+use crate::{
+    seccomp_filters::{get_seccomp_filter, Thread},
+    sigwinch_listener::start_sigwinch_listener,
+};
 use crate::serial_manager::{Error as SerialManagerError, SerialManager};
-use crate::sigwinch_listener::start_sigwinch_listener;
 #[cfg(target_arch = "aarch64")]
 use crate::GuestMemoryMmap;
 use crate::GuestRegionMmap;
+#[cfg(feature = "virtio")]
 use crate::PciDeviceInfo;
 use crate::{device_node, DEVICE_MANAGER_SNAPSHOT_ID};
 use acpi_tables::{aml, aml::Aml};
@@ -38,20 +60,23 @@ use arch::aarch64::gic::gicv3_its::kvm::KvmGicV3Its;
 use arch::layout;
 #[cfg(target_arch = "x86_64")]
 use arch::layout::{APIC_START, IOAPIC_SIZE, IOAPIC_START};
+#[cfg(feature = "virtio-mem")]
 use arch::NumaNodes;
 #[cfg(target_arch = "aarch64")]
 use arch::{DeviceType, MmioDeviceInfo};
-#[cfg(target_arch = "shrink")]
+#[cfg(feature = "virtio-block")]
 use block_util::{
     async_io::DiskFile, block_io_uring_is_supported, detect_image_type,
     raw_async::RawFileDisk, raw_sync::RawFileDiskSync, ImageType,
 };
 
-#[cfg(target_arch = "shrink")]
-use block_util::{
-    fixed_vhd_async::FixedVhdDiskAsync, fixed_vhd_sync::FixedVhdDiskSync, qcow_sync::QcowDiskSync,
-    vhdx_sync::VhdxDiskSync, 
-};
+#[cfg(feature = "vhd")]
+use block_util::{fixed_vhd_async::FixedVhdDiskAsync, fixed_vhd_sync::FixedVhdDiskSync};
+#[cfg(feature = "qcow")]
+use block_util::qcow_sync::QcowDiskSync;
+#[cfg(feature = "vhdx")]
+use block_util::vhdx_sync::VhdxDiskSync; 
+
 #[cfg(target_arch = "aarch64")]
 use devices::gic;
 #[cfg(target_arch = "x86_64")]
@@ -65,26 +90,35 @@ use devices::{
 };
 #[cfg(feature = "kvm")]
 use hypervisor::kvm_ioctls::*;
-use hypervisor::DeviceFd;
+#[cfg(feature = "vfio-device")]
+use {
+        hypervisor::DeviceFd,
+        pci::VfioPciDevice,
+        vfio_ioctls::{VfioContainer, VfioDevice},
+        vm_device::dma_mapping::vfio::VfioDmaMapping,
+};
 #[cfg(feature = "mshv")]
 use hypervisor::IoEventAddress;
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-pmem")]
 use libc::{
     MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED, O_TMPFILE, PROT_READ, PROT_WRITE,
 };
 use libc::{cfmakeraw, isatty, tcgetattr, tcsetattr, termios, TCSANOW,};
 #[cfg(target_arch = "x86_64")]
 use pci::PciConfigIo;
-use pci::{
-    DeviceRelocation, PciBarRegionType, PciBdf, PciDevice, VfioPciDevice, VfioUserDmaMapping,
-    VfioUserPciDevice, VfioUserPciDeviceError,
-};
+use pci::{DeviceRelocation, PciBarRegionType, PciBdf, PciDevice}; 
+#[cfg(feature = "vfio-user")]
+use pci::{VfioUserDmaMapping, VfioUserPciDevic, VfioUserPciDeviceError};
+
+#[cfg(feature = "vhost-user")]
+use virtio_devices::vhost_user::VhostUserConfig;
+#[cfg(feature = "virtio")]
 use seccompiler::SeccompAction;
 use std::collections::HashMap;
 use std::convert::TryInto;
 use std::fs::{read_link, File, OpenOptions};
 use std::io::{self, stdout};
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-pmem")]
 use std::io::{Seek, SeekFrom};
 use std::mem::zeroed;
 use std::num::Wrapping;
@@ -93,30 +127,36 @@ use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
 use std::path::PathBuf;
 use std::result;
 use std::sync::{Arc, Mutex};
-use vfio_ioctls::{VfioContainer, VfioDevice};
 use virtio_devices::transport::VirtioPciDevice;
 use virtio_devices::transport::VirtioTransport;
-#[cfg(target_arch = "vhost_user")]
-use virtio_devices::vhost_user::VhostUserConfig;
+#[cfg(feature = "virtio-mem")]
 use virtio_devices::{VirtioMemMappingSource};
-use virtio_devices::{AccessPlatformMapping};
-use virtio_devices::{Endpoint, IommuMapping};
-#[cfg(feature = "shrink")]
-use virtio_devices::{VdpaDmaMapping, VirtioSharedMemory, VirtioSharedMemoryList};
+#[cfg(feature = "virtio")]
+use {
+    virtio_devices::AccessPlatformMapping,
+    vm_virtio::AccessPlatform,
+    vm_device::dma_mapping::ExternalDmaMapping,
+};
+#[cfg(feature = "virtio-console")]
+use virtio_devices::Endpoint;
+#[cfg(feature = "virtio")]
+use virtio_devices::IommuMapping;
+#[cfg(feature = "virtio-vpda")]
+use virtio_devices::VdpaDmaMapping;
+#[cfg(feature = "virtio-fs")]
+use virtio_devices::{VirtioSharedMemory, VirtioSharedMemoryList};
 use vm_allocator::{AddressAllocator, SystemAllocator};
-use vm_device::dma_mapping::vfio::VfioDmaMapping;
-use vm_device::dma_mapping::ExternalDmaMapping;
 use vm_device::interrupt::{
     InterruptIndex, InterruptManager, LegacyIrqGroupConfig, MsiIrqGroupConfig,
 };
 use vm_device::{Bus, BusDevice, Resource};
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-pmem")]
 use vm_memory::guest_memory::FileOffset;
 #[cfg(target_arch = "aarch64")]
 use vm_memory::GuestMemoryAtomic;
 use vm_memory::GuestMemoryRegion;
 use vm_memory::{Address, GuestAddress, GuestUsize};
-#[cfg(feature = "shrink")]
+#[cfg(any(feature = "virtio-fs", feature = "virtio-fs", feature = "virtio-pmem"))]
 use vm_memory::MmapRegion;
 #[cfg(target_arch = "x86_64")]
 use vm_memory::{GuestAddressSpace, GuestMemory};
@@ -124,15 +164,16 @@ use vm_migration::{
     protocol::MemoryRangeTable, Migratable, MigratableError, Pausable, Snapshot,
     SnapshotDataSection, Snapshottable, Transportable,
 };
-use vm_virtio::AccessPlatform;
 use vm_virtio::VirtioDeviceType;
 use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(target_arch = "aarch64")]
 const MMIO_LEN: u64 = 0x1000;
 
+#[cfg(feature = "vfio-device")]
 const VFIO_DEVICE_NAME_PREFIX: &str = "_vfio";
 
+#[cfg(feature = "vfio-user")]
 const VFIO_USER_DEVICE_NAME_PREFIX: &str = "_vfio_user";
 
 #[cfg(target_arch = "x86_64")]
@@ -142,27 +183,31 @@ const SERIAL_DEVICE_NAME_PREFIX: &str = "_serial";
 #[cfg(target_arch = "aarch64")]
 const GPIO_DEVICE_NAME_PREFIX: &str = "_gpio";
 
+#[cfg(feature = "virtio-console")]
 const CONSOLE_DEVICE_NAME: &str = "_console";
+#[cfg(feature = "virtio-block")]
 const DISK_DEVICE_NAME_PREFIX: &str = "_disk";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-fs")]
 const FS_DEVICE_NAME_PREFIX: &str = "_fs";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-balloon")]
 const BALLOON_DEVICE_NAME: &str = "_balloon";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-net")]
 const NET_DEVICE_NAME_PREFIX: &str = "_net";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-pmem")]
 const PMEM_DEVICE_NAME_PREFIX: &str = "_pmem";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-rng")]
 const RNG_DEVICE_NAME: &str = "_rng";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-vpda")]
 const VDPA_DEVICE_NAME_PREFIX: &str = "_vdpa";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-vsock")]
 const VSOCK_DEVICE_NAME_PREFIX: &str = "_vsock";
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virto-watchdog")]
 const WATCHDOG_DEVICE_NAME: &str = "_watchdog";
 
+#[cfg(feature = "vfio-user")]
 const IOMMU_DEVICE_NAME: &str = "_iommu";
 
+#[cfg(feature = "virtio")]
 const VIRTIO_PCI_DEVICE_NAME_PREFIX: &str = "_virtio-pci";
 
 /// Errors associated with device manager
@@ -174,39 +219,46 @@ pub enum DeviceManagerError {
     /// Cannot open disk path
     Disk(io::Error),
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-net")]
     /// Cannot create vhost-user-net device
     CreateVhostUserNet(virtio_devices::vhost_user::Error),
 
+    #[cfg(feature = "virtio-block")]
     /// Cannot create virtio-blk device
     CreateVirtioBlock(io::Error),
 
+    #[cfg(feature = "virtio-net")]
     /// Cannot create virtio-net device
     CreateVirtioNet(virtio_devices::net::Error),
 
+    #[cfg(feature = "virtio-console")]
     /// Cannot create virtio-console device
     CreateVirtioConsole(io::Error),
 
+    #[cfg(feature = "virtio-rng")]
     /// Cannot create virtio-rng device
     CreateVirtioRng(io::Error),
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-fs")]
     /// Cannot create virtio-fs device
     CreateVirtioFs(virtio_devices::vhost_user::Error),
 
     /// Virtio-fs device was created without a socket.
     NoVirtioFsSock,
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-block")]
     /// Cannot create vhost-user-blk device
     CreateVhostUserBlk(virtio_devices::vhost_user::Error),
 
+    #[cfg(feature = "virtio-pmem")]
     /// Cannot create virtio-pmem device
     CreateVirtioPmem(io::Error),
 
+    #[cfg(feature = "virtio-vpda")]
     /// Cannot create vDPA device
     CreateVdpa(virtio_devices::vdpa::Error),
 
+    #[cfg(feature = "virtio-vsock")]
     /// Cannot create virtio-vsock device
     CreateVirtioVsock(io::Error),
 
@@ -219,12 +271,15 @@ pub enum DeviceManagerError {
     /// Cannot create virtio-vsock backend
     CreateVsockBackend(virtio_devices::vsock::VsockUnixError),
 
+    #[cfg(feature = "virtio")]
     /// Cannot create virtio-iommu device
     CreateVirtioIommu(io::Error),
 
+    #[cfg(feature = "virtio-balloon")]
     /// Cannot create virtio-balloon device
     CreateVirtioBalloon(io::Error),
 
+    #[cfg(feature = "virtio-watchdog")]
     /// Cannot create virtio-watchdog device
     CreateVirtioWatchdog(io::Error),
 
@@ -233,7 +288,7 @@ pub enum DeviceManagerError {
 
 
     /// Cannot open qcow disk path
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "qcow")]
     QcowDeviceCreate(qcow::Error),
 
     /// Cannot create serial manager
@@ -299,21 +354,27 @@ pub enum DeviceManagerError {
     /// Error getting pty peer
     GetPtyPeer(vmm_sys_util::errno::Error),
 
+    #[cfg(feature = "vfio-device")]
     /// Cannot create a VFIO device
     VfioCreate(vfio_ioctls::VfioError),
 
+    #[cfg(feature = "vfio-device")]
     /// Cannot create a VFIO PCI device
     VfioPciCreate(pci::VfioPciError),
 
+    #[cfg(feature = "vfio-device")]
     /// Failed to map VFIO MMIO region.
     VfioMapRegion(pci::VfioPciError),
 
+    #[cfg(feature = "vfio-device")]
     /// Failed to DMA map VFIO device.
     VfioDmaMap(vfio_ioctls::VfioError),
 
+    #[cfg(feature = "vfio-device")]
     /// Failed to DMA unmap VFIO device.
     VfioDmaUnmap(pci::VfioPciError),
 
+    #[cfg(feature = "vfio-device")]
     /// Failed to create the passthrough device.
     CreatePassthroughDevice(anyhow::Error),
 
@@ -413,6 +474,7 @@ pub enum DeviceManagerError {
     /// Cannot find a memory range for virtio-mem memory
     VirtioMemRangeAllocation,
 
+    #[cfg(feature = "vfio-device")]
     /// Failed to update guest memory for VFIO PCI device.
     UpdateMemoryForVfioPciDevice(vfio_ioctls::VfioError),
 
@@ -437,9 +499,11 @@ pub enum DeviceManagerError {
     /// No support for device passthrough
     NoDevicePassthroughSupport,
 
+    #[cfg(feature = "virtio-balloon")]
     /// Failed to resize virtio-balloon
     VirtioBalloonResize(virtio_devices::balloon::Error),
 
+    #[cfg(feature = "virtio-balloon")]
     /// Missing virtio-balloon, can't proceed as expected.
     MissingVirtioBalloon,
 
@@ -457,17 +521,19 @@ pub enum DeviceManagerError {
     SetDirectIo,
 
     /// Failed to create FixedVhdDiskAsync
+    #[cfg(feature = "vhdx")]
     CreateFixedVhdDiskAsync(io::Error),
 
     /// Failed to create FixedVhdDiskSync
+    #[cfg(feature = "vhdx")]
     CreateFixedVhdDiskSync(io::Error),
 
     /// Failed to create QcowDiskSync
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "qcow")]
     CreateQcowDiskSync(qcow::Error),
 
     /// Failed to create FixedVhdxDiskSync
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "vhdx")]
     CreateFixedVhdxDiskSync(vhdx::vhdx::VhdxError),
 
     /// Failed to add DMA mapping handler to virtio-mem device.
@@ -476,21 +542,35 @@ pub enum DeviceManagerError {
     /// Failed to remove DMA mapping handler from virtio-mem device.
     RemoveDmaMappingHandlerVirtioMem(virtio_devices::mem::Error),
 
+    #[cfg(feature = "vfio-user")]
     /// Failed to create vfio-user client
     VfioUserCreateClient(vfio_user::Error),
 
+    #[cfg(feature = "vfio-user")]
     /// Failed to create VFIO user device
     VfioUserCreate(VfioUserPciDeviceError),
 
+    #[cfg(feature = "vfio-user")]
     /// Failed to map region from VFIO user device into guest
     VfioUserMapRegion(VfioUserPciDeviceError),
 
+    #[cfg(feature = "vfio-user")]
     /// Failed to DMA map VFIO user device.
     VfioUserDmaMap(VfioUserPciDeviceError),
 
+    #[cfg(feature = "vfio-user")]
     /// Failed to DMA unmap VFIO user device.
     VfioUserDmaUnmap(VfioUserPciDeviceError),
 
+    #[cfg(not(feature = "vhost-net"))]
+    /// Cannot create vhost-user-net device
+    VhostUserNetDisabled,
+
+    #[cfg(not(feature = "vhost-block"))]
+    /// Cannot create vhost-user-block device
+    VhostUserBlkDisabled,
+
+    #[cfg(feature = "vfio-user")]
     /// Failed to update memory mappings for VFIO user device
     UpdateMemoryForVfioUserPciDevice(VfioUserPciDeviceError),
 
@@ -826,11 +906,14 @@ impl Clone for PtyPair {
 
 #[derive(Clone)]
 pub enum PciDeviceHandle {
+    #[cfg(feature = "vfio-device")]
     Vfio(Arc<Mutex<VfioPciDevice>>),
     Virtio(Arc<Mutex<VirtioPciDevice>>),
+    #[cfg(feature = "vfio-user")]
     VfioUser(Arc<Mutex<VfioUserPciDevice>>),
 }
 
+#[cfg(feature = "virtio")]
 #[derive(Clone)]
 struct MetaVirtioDevice {
     virtio_device: Arc<Mutex<dyn virtio_devices::VirtioDevice>>,
@@ -847,6 +930,7 @@ pub struct DeviceManager {
     // Console abstraction
     console: Arc<Console>,
 
+    #[cfg(feature = "virtio-console")] 
     // console PTY
     console_pty: Option<Arc<Mutex<PtyPair>>>,
 
@@ -856,6 +940,7 @@ pub struct DeviceManager {
     // Serial Manager
     serial_manager: Option<Arc<SerialManager>>,
 
+    #[cfg(feature = "virtio-console")] 
     // pty foreground status,
     console_resize_pipe: Option<Arc<File>>,
 
@@ -877,6 +962,7 @@ pub struct DeviceManager {
     // Memory Manager
     memory_manager: Arc<Mutex<MemoryManager>>,
 
+    #[cfg(feature = "virtio")]
     // The virtio devices on the system
     virtio_devices: Vec<MetaVirtioDevice>,
 
@@ -898,23 +984,28 @@ pub struct DeviceManager {
     #[cfg_attr(feature = "mshv", allow(dead_code))]
     // Legacy Interrupt Manager
     legacy_interrupt_manager: Option<Arc<dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>>>,
-
+ 
     // Passthrough device handle
+    #[cfg(feature = "vfio-user")]
     passthrough_device: Option<Arc<dyn hypervisor::Device>>,
 
     // VFIO container
     // Only one container can be created, therefore it is stored as part of the
     // DeviceManager to be reused.
+    #[cfg(feature = "vfio-device")]
     vfio_container: Option<Arc<VfioContainer>>,
 
     // Paravirtualized IOMMU
+    #[cfg(feature = "virtio")]
     iommu_device: Option<Arc<Mutex<virtio_devices::Iommu>>>,
+    #[cfg(feature = "virtio")]
     iommu_mapping: Option<Arc<IommuMapping>>,
 
     // PCI information about devices attached to the paravirtualized IOMMU
     // It contains the virtual IOMMU PCI BDF along with the list of PCI BDF
     // representing the devices attached to the virtual IOMMU. This is useful
     // information for filling the ACPI VIOT table.
+    #[cfg(feature = "virtio")]
     iommu_attached_devices: Option<(PciBdf, Vec<PciBdf>)>,
 
     // Tree of devices, representing the dependencies between devices.
@@ -929,23 +1020,27 @@ pub struct DeviceManager {
     id_to_dev_info: HashMap<(DeviceType, String), MmioDeviceInfo>,
 
     // seccomp action
+    #[cfg(feature = "virtio")]
     seccomp_action: SeccompAction,
 
     // List of guest NUMA nodes.
+    #[cfg(feature = "virtio-mem")]
     numa_nodes: NumaNodes,
 
     // Possible handle to the virtio-balloon device
+    #[cfg(feature = "virtio-ballon")]
     balloon: Option<Arc<Mutex<virtio_devices::Balloon>>>,
 
     // Virtio Device activation EventFd to allow the VMM thread to trigger device
     // activation and thus start the threads from the VMM thread
+    #[cfg(feature = "virtio")]
     activate_evt: EventFd,
 
     acpi_address: GuestAddress,
 
     selected_segment: usize,
 
-    //#[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-mem")]
     // Possible handle to the virtio-mem device
     virtio_mem_devices: Vec<Arc<Mutex<virtio_devices::Mem>>>,
 
@@ -958,12 +1053,14 @@ pub struct DeviceManager {
     uefi_flash: Option<GuestMemoryAtomic<GuestMemoryMmap>>,
 
     // Flag to force setting the iommu on virtio devices
+    #[cfg(feature = "virtio")]
     force_iommu: bool,
 
     // Helps identify if the VM is currently being restored
     restoring: bool,
 
     // io_uring availability if detected
+    #[cfg(feature = "virtio-block")]
     io_uring_supported: Option<bool>,
 }
 
@@ -975,9 +1072,13 @@ impl DeviceManager {
         memory_manager: Arc<Mutex<MemoryManager>>,
         exit_evt: &EventFd,
         reset_evt: &EventFd,
+        #[cfg(feature = "virtio")]
         seccomp_action: SeccompAction,
+        #[cfg(feature = "virtio-mem")]
         numa_nodes: NumaNodes,
+        #[cfg(feature = "virtio")]
         activate_evt: &EventFd,
+        #[cfg(feature = "virtio")]
         force_iommu: bool,
         restoring: bool,
     ) -> DeviceManagerResult<Arc<Mutex<Self>>> {
@@ -1066,15 +1167,21 @@ impl DeviceManager {
             ged_notification_device: None,
             config,
             memory_manager,
+            #[cfg(feature = "virtio")]
             virtio_devices: Vec::new(),
             bus_devices: Vec::new(),
             device_id_cnt: Wrapping(0),
             msi_interrupt_manager,
             legacy_interrupt_manager: None,
+            #[cfg(feature = "vfio-user")]
             passthrough_device: None,
+            #[cfg(feature = "vfio-device")]
             vfio_container: None,
+            #[cfg(feature = "virtio")]
             iommu_device: None,
+            #[cfg(feature = "virtio")]
             iommu_mapping: None,
+            #[cfg(feature = "virtio")]
             iommu_attached_devices: None,
             pci_segments,
             device_tree,
@@ -1082,10 +1189,13 @@ impl DeviceManager {
             reset_evt: reset_evt.try_clone().map_err(DeviceManagerError::EventFd)?,
             #[cfg(target_arch = "aarch64")]
             id_to_dev_info: HashMap::new(),
+            #[cfg(feature = "virtio")]
             seccomp_action,
-
+            #[cfg(feature = "virtio-mem")]
             numa_nodes,
+            #[cfg(feature = "virtio-ballon")]
             balloon: None,
+            #[cfg(feature = "virtio")]
             activate_evt: activate_evt
                 .try_clone()
                 .map_err(DeviceManagerError::EventFd)?,
@@ -1095,16 +1205,20 @@ impl DeviceManager {
             selected_segment: 0,
             serial_pty: None,
             serial_manager: None,
+            #[cfg(feature = "virtio-console")] 
             console_pty: None,
+            #[cfg(feature = "virtio-console")] 
             console_resize_pipe: None,
-            //#[cfg(feature = "shrink")]
+            #[cfg(feature = "virtio-mem")]
             virtio_mem_devices: Vec::new(),
             #[cfg(target_arch = "aarch64")]
             gpio_device: None,
             #[cfg(target_arch = "aarch64")]
             uefi_flash: None,
+            #[cfg(feature = "virtio")]
             force_iommu,
             restoring,
+            #[cfg(feature = "virtio-block")]
             io_uring_supported: None,
         };
 
@@ -1128,12 +1242,14 @@ impl DeviceManager {
             .map(|pty| pty.lock().unwrap().clone())
     }
 
+    #[cfg(feature = "virtio-console")]
     pub fn console_pty(&self) -> Option<PtyPair> {
         self.console_pty
             .as_ref()
             .map(|pty| pty.lock().unwrap().clone())
     }
 
+    #[cfg(feature = "virtio-console")]
     pub fn console_resize_pipe(&self) -> Option<Arc<File>> {
         self.console_resize_pipe.as_ref().map(Arc::clone)
     }
@@ -1141,9 +1257,12 @@ impl DeviceManager {
     pub fn create_devices(
         &mut self,
         serial_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")]
         console_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")]
         console_resize_pipe: Option<File>,
     ) -> DeviceManagerResult<()> {
+        #[cfg(feature = "virtio")]
         let mut virtio_devices: Vec<MetaVirtioDevice> = Vec::new();
 
         let interrupt_controller = self.add_interrupt_controller()?;
@@ -1193,22 +1312,26 @@ impl DeviceManager {
 
         self.console = self.add_console_device(
             &legacy_interrupt_manager,
+            #[cfg(feature = "virtio-console")] 
             &mut virtio_devices,
             serial_pty,
+            #[cfg(feature = "virtio-console")]
             console_pty,
+            #[cfg(feature = "virtio-console")]
             console_resize_pipe,
         )?;
 
         self.legacy_interrupt_manager = Some(legacy_interrupt_manager);
 
         
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio")]
         virtio_devices.append(&mut self.make_virtio_devices()?);
 
-        #[cfg(target_arch = "vhost_user")]
+        #[cfg(feature = "vfio-user")]
         self.add_pci_devices(virtio_devices.clone())?;
 
-        self.virtio_devices = virtio_devices;
+        #[cfg(feature = "virtio")]
+        {self.virtio_devices = virtio_devices;}
 
         Ok(())
     }
@@ -1225,6 +1348,7 @@ impl DeviceManager {
         self.device_id_cnt = state.device_id_cnt;
     }
 
+    #[cfg(feature = "vfio-user")]
     fn get_msi_iova_space(&mut self) -> (u64, u64) {
         #[cfg(target_arch = "aarch64")]
         {
@@ -1246,7 +1370,7 @@ impl DeviceManager {
     }
 
     #[allow(unused_variables)]
-    #[cfg(feature = "vhost_user")]
+    #[cfg(feature = "vfio-user")]
     fn add_pci_devices(
         &mut self,
         virtio_devices: Vec<MetaVirtioDevice>,
@@ -1302,11 +1426,8 @@ impl DeviceManager {
                 }
             }
 
-            #[cfg(feature = "vhost_user")]
-            {
-                let mut vfio_iommu_device_ids = self.add_vfio_devices()?;
-                iommu_attached_devices.append(&mut vfio_iommu_device_ids);
-            }
+            let mut vfio_iommu_device_ids = self.add_vfio_devices()?;
+            iommu_attached_devices.append(&mut vfio_iommu_device_ids);
 
             let mut vfio_user_iommu_device_ids = self.add_user_devices()?;
             iommu_attached_devices.append(&mut vfio_user_iommu_device_ids);
@@ -1823,6 +1944,7 @@ impl DeviceManager {
         self.modify_mode(f.as_raw_fd(), |t| unsafe { cfmakeraw(t) })
     }
 
+    #[cfg(feature = "virtio-console")]
     fn listen_for_sigwinch_on_tty(&mut self, pty: &File) -> std::io::Result<()> {
         let seccomp_filter =
             get_seccomp_filter(&self.seccomp_action, Thread::PtyForeground).unwrap();
@@ -1839,6 +1961,8 @@ impl DeviceManager {
         Ok(())
     }
 
+
+    #[cfg(feature = "virtio-console")]
     fn add_virtio_console_device(
         &mut self,
         virtio_devices: &mut Vec<MetaVirtioDevice>,
@@ -1948,9 +2072,12 @@ impl DeviceManager {
     fn add_console_device(
         &mut self,
         interrupt_manager: &Arc<dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>>,
+        #[cfg(feature = "virtio-console")] 
         virtio_devices: &mut Vec<MetaVirtioDevice>,
         serial_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")] 
         console_pty: Option<PtyPair>,
+        #[cfg(feature = "virtio-console")]
         console_resize_pipe: Option<File>,
     ) -> DeviceManagerResult<Arc<Console>> {
         let serial_config = self.config.lock().unwrap().serial.clone();
@@ -2000,46 +2127,61 @@ impl DeviceManager {
             };
         }
 
+        #[cfg(feature = "virtio-console")] 
         let console_resizer =
             self.add_virtio_console_device(virtio_devices, console_pty, console_resize_pipe)?;
+
+        
+        #[cfg(not(feature = "virtio-console"))]
+        let console_resizer = None;
 
         Ok(Arc::new(Console { console_resizer }))
     }
 
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio")]
     fn make_virtio_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices: Vec<MetaVirtioDevice> = Vec::new();
 
         // Create "standard" virtio devices (net/block/rng)
+        #[cfg(feature = "virtio-block")]
         devices.append(&mut self.make_virtio_block_devices()?);
+        #[cfg(feature = "virtio-net")]
         devices.append(&mut self.make_virtio_net_devices()?);
+        #[cfg(feature = "virtio-rng")]
         devices.append(&mut self.make_virtio_rng_devices()?);
 
         // Add virtio-fs if required
+        #[cfg(feature = "virtio-fs")]
         devices.append(&mut self.make_virtio_fs_devices()?);
 
         // Add virtio-pmem if required
+        #[cfg(feature = "virtio-pmem")]
         devices.append(&mut self.make_virtio_pmem_devices()?);
 
         // Add virtio-vsock if required
+        #[cfg(feature = "virtio-vsock")]
         devices.append(&mut self.make_virtio_vsock_devices()?);
 
+        #[cfg(feature = "virtio-mem")]
         devices.append(&mut self.make_virtio_mem_devices()?);
 
         // Add virtio-balloon if required
+        #[cfg(feature = "virtio-ballon")]
         devices.append(&mut self.make_virtio_balloon_devices()?);
 
         // Add virtio-watchdog device
+        #[cfg(feature = "virtio-watchdog")]
         devices.append(&mut self.make_virtio_watchdog_devices()?);
 
         // Add vDPA devices if required
+        #[cfg(feature = "virtio-vpda")]
         devices.append(&mut self.make_vdpa_devices()?);
 
         Ok(devices)
     }
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     // Cache whether io_uring is supported to avoid probing for very block device
     fn io_uring_is_supported(&mut self) -> bool {
         if let Some(supported) = self.io_uring_supported {
@@ -2051,7 +2193,7 @@ impl DeviceManager {
         supported
     }
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     fn make_virtio_block_device(
         &mut self,
         disk_cfg: &mut DiskConfig,
@@ -2067,6 +2209,10 @@ impl DeviceManager {
         info!("Creating virtio-block device: {:?}", disk_cfg);
 
         if disk_cfg.vhost_user {
+            #[cfg(not(feature = "vhost-block"))]
+            return Err(DeviceManagerError::VhostUserBlkDisabled);
+            #[cfg(feature = "vhost-block")]
+            {
             let socket = disk_cfg.vhost_socket.as_ref().unwrap().clone();
             let vu_cfg = VhostUserConfig {
                 socket,
@@ -2107,6 +2253,7 @@ impl DeviceManager {
                 pci_segment: disk_cfg.pci_segment,
                 dma_handler: None,
             })
+            }
         } else {
             let mut options = OpenOptions::new();
             options.read(true);
@@ -2128,7 +2275,7 @@ impl DeviceManager {
                 detect_image_type(&mut file).map_err(DeviceManagerError::DetectImageType)?;
 
             let image = match image_type {
-                #[cfg(feature = "shrink")]
+                #[cfg(feature = "FixedVhd")]
                 ImageType::FixedVhd => {
                     // Use asynchronous backend relying on io_uring if the
                     // syscalls are supported.
@@ -2157,7 +2304,7 @@ impl DeviceManager {
                         Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>
                     }
                 }
-                #[cfg(feature = "shrink")]
+                #[cfg(feature = "qcow2")]
                 ImageType::Qcow2 => {
                     info!("Using synchronous QCOW disk file");
                     Box::new(
@@ -2165,7 +2312,7 @@ impl DeviceManager {
                             .map_err(DeviceManagerError::CreateQcowDiskSync)?,
                     ) as Box<dyn DiskFile>
                 }
-                #[cfg(feature = "shrink")]
+                #[cfg(feature = "vhdx")]
                 ImageType::Vhdx => {
                     info!("Using synchronous VHDX disk file");
                     Box::new(
@@ -2222,7 +2369,7 @@ impl DeviceManager {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-block")]
     fn make_virtio_block_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2237,7 +2384,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     fn make_virtio_net_device(
         &mut self,
         net_cfg: &mut NetConfig,
@@ -2252,6 +2399,11 @@ impl DeviceManager {
         info!("Creating virtio-net device: {:?}", net_cfg);
 
         if net_cfg.vhost_user {
+            #[cfg(not(feature = "vhost-net"))]
+            return Err(DeviceManagerError::VhostUserNetDisabled);
+            
+            #[cfg(feature = "vhost-net")]
+            {
             let socket = net_cfg.vhost_socket.as_ref().unwrap().clone();
             let vu_cfg = VhostUserConfig {
                 socket,
@@ -2289,7 +2441,6 @@ impl DeviceManager {
                 .lock()
                 .unwrap()
                 .insert(id.clone(), device_node!(id, vhost_user_net_device));
-
             Ok(MetaVirtioDevice {
                 virtio_device: Arc::clone(&vhost_user_net_device)
                     as Arc<Mutex<dyn virtio_devices::VirtioDevice>>,
@@ -2298,6 +2449,7 @@ impl DeviceManager {
                 pci_segment: net_cfg.pci_segment,
                 dma_handler: None,
             })
+            }
         } else {
             let virtio_net_device = if let Some(ref tap_if_name) = net_cfg.tap {
                 Arc::new(Mutex::new(
@@ -2376,7 +2528,7 @@ impl DeviceManager {
         }
     }
  
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     /// Add virto-net and vhost-user-net devices
     fn make_virtio_net_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
@@ -2391,7 +2543,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-rng")]
     fn make_virtio_rng_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2434,7 +2586,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     fn make_virtio_fs_device(
         &mut self,
         fs_cfg: &mut FsConfig,
@@ -2554,6 +2706,7 @@ impl DeviceManager {
                 None
             };
 
+            #[cfg(feature = "vhost-user")]
             let virtio_fs_device = Arc::new(Mutex::new(
                 virtio_devices::vhost_user::Fs::new(
                     id.clone(),
@@ -2573,6 +2726,7 @@ impl DeviceManager {
             ));
 
             // Update the device tree with the migratable device.
+            #[cfg(feature = "vhost-user")]
             node.migratable = Some(Arc::clone(&virtio_fs_device) as Arc<Mutex<dyn Migratable>>);
             self.device_tree.lock().unwrap().insert(id.clone(), node);
 
@@ -2589,7 +2743,7 @@ impl DeviceManager {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     fn make_virtio_fs_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2604,7 +2758,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     fn make_virtio_pmem_device(
         &mut self,
         pmem_cfg: &mut PmemConfig,
@@ -2775,7 +2929,7 @@ impl DeviceManager {
         })
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     fn make_virtio_pmem_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
         // Add virtio-pmem if required
@@ -2790,7 +2944,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     fn make_virtio_vsock_device(
         &mut self,
         vsock_cfg: &mut VsockConfig,
@@ -2846,7 +3000,7 @@ impl DeviceManager {
         })
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     fn make_virtio_vsock_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2859,7 +3013,7 @@ impl DeviceManager {
         Ok(devices)
     }
   
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-mem")]
     fn make_virtio_mem_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2916,7 +3070,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-ballon")]
     fn make_virtio_balloon_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2958,7 +3112,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-watchdog")]
     fn make_virtio_watchdog_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
 
@@ -2997,7 +3151,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "vdpa")]
     fn make_vdpa_device(
         &mut self,
         vdpa_cfg: &mut VdpaConfig,
@@ -3047,7 +3201,7 @@ impl DeviceManager {
         })
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "vdpa")]
     fn make_vdpa_devices(&mut self) -> DeviceManagerResult<Vec<MetaVirtioDevice>> {
         let mut devices = Vec::new();
         // Add vdpa if required
@@ -3062,6 +3216,7 @@ impl DeviceManager {
         Ok(devices)
     }
 
+    #[cfg(feature = "virtio")]
     fn next_device_name(&mut self, prefix: &str) -> DeviceManagerResult<String> {
         let start_id = self.device_id_cnt;
         loop {
@@ -3083,7 +3238,7 @@ impl DeviceManager {
         Err(DeviceManagerError::NoAvailableDeviceName)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "vfio-device")]
     fn add_passthrough_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3102,6 +3257,7 @@ impl DeviceManager {
         self.add_vfio_device(device_cfg)
     }
 
+    #[cfg(feature = "vfio-device")]
     fn create_vfio_container(&self) -> DeviceManagerResult<Arc<VfioContainer>> {
         let passthrough_device = self
             .passthrough_device
@@ -3135,7 +3291,7 @@ impl DeviceManager {
         ))
     }
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vfio-device")]
     fn add_vfio_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3289,6 +3445,8 @@ impl DeviceManager {
         Ok((pci_device_bdf, vfio_name))
     }
 
+
+    #[cfg(feature = "virtio")]
     fn add_pci_device(
         &mut self,
         bus_device: Arc<Mutex<dyn BusDevice>>,
@@ -3345,7 +3503,7 @@ impl DeviceManager {
         Ok(new_resources)
     }
 
-    #[cfg(feature = "vhost_user")]
+    #[cfg(feature = "vfio-device")]
     fn add_vfio_devices(&mut self) -> DeviceManagerResult<Vec<PciBdf>> {
         let mut iommu_attached_device_ids = Vec::new();
         let mut devices = self.config.lock().unwrap().devices.clone();
@@ -3365,7 +3523,7 @@ impl DeviceManager {
         Ok(iommu_attached_device_ids)
     }
 
-    #[cfg(feature = "vhost_user")]
+    #[cfg(feature = "vfio-user")]
     fn add_vfio_user_device(
         &mut self,
         device_cfg: &mut UserDeviceConfig,
@@ -3467,7 +3625,7 @@ impl DeviceManager {
         Ok((pci_device_bdf, vfio_user_name))
     }
 
-    #[cfg(feature = "vhost_user")]
+    #[cfg(feature = "vfio-user")]
     fn add_user_devices(&mut self) -> DeviceManagerResult<Vec<PciBdf>> {
         let mut user_devices = self.config.lock().unwrap().user_devices.clone();
 
@@ -3483,6 +3641,7 @@ impl DeviceManager {
         Ok(vec![])
     }
 
+    #[cfg(feature = "virtio")]
     fn add_virtio_pci_device(
         &mut self,
         virtio_device: Arc<Mutex<dyn virtio_devices::VirtioDevice>>,
@@ -3540,6 +3699,8 @@ impl DeviceManager {
                     return Err(DeviceManagerError::MissingVirtualIommu);
                 }
             } else {
+                #[cfg(feature = "virtio-mem")]
+                {
                 // Let every virtio-mem device handle the DMA map/unmap through the
                 // DMA handler provided.
                 for virtio_mem_device in self.virtio_mem_devices.iter() {
@@ -3564,6 +3725,7 @@ impl DeviceManager {
                             .map_err(DeviceManagerError::VirtioDmaMap)?;
                     }
                 }
+                }
             }
         }
 
@@ -3577,6 +3739,7 @@ impl DeviceManager {
                 access_platform,
                 &self.msi_interrupt_manager,
                 pci_device_bdf.into(),
+                #[cfg(feature = "virtio")]
                 self.activate_evt
                     .try_clone()
                     .map_err(DeviceManagerError::EventFd)?,
@@ -3617,6 +3780,7 @@ impl DeviceManager {
         Ok(pci_device_bdf)
     }
 
+    #[cfg(feature = "virtio")]
     fn pci_resources(
         &self,
         id: &str,
@@ -3687,6 +3851,7 @@ impl DeviceManager {
     }
 
     pub fn update_memory(&self, new_region: &Arc<GuestRegionMmap>) -> DeviceManagerResult<()> {
+        #[cfg(feature = "virtio")]
         for handle in self.virtio_devices.iter() {
             handle
                 .virtio_device
@@ -3706,6 +3871,7 @@ impl DeviceManager {
             }
         }
 
+        #[cfg(feature = "vfio-device")]
         // Take care of updating the memory for VFIO PCI devices.
         if let Some(vfio_container) = &self.vfio_container {
             vfio_container
@@ -3717,6 +3883,7 @@ impl DeviceManager {
                 .map_err(DeviceManagerError::UpdateMemoryForVfioPciDevice)?;
         }
 
+        #[cfg(feature = "vfio-user")]
         // Take care of updating the memory for vfio-user devices.
         {
             let device_tree = self.device_tree.lock().unwrap();
@@ -3768,7 +3935,7 @@ impl DeviceManager {
             .map_err(DeviceManagerError::HotPlugNotification);
     }
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vfio-device")]
     pub fn add_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3788,7 +3955,7 @@ impl DeviceManager {
         })
     }
 
-    #[cfg(target_arch = "vfio_user")]
+    #[cfg(feature = "vfio-user")]
     pub fn add_user_device(
         &mut self,
         device_cfg: &mut UserDeviceConfig,
@@ -3889,6 +4056,7 @@ impl DeviceManager {
         }
 
         let mut iommu_attached = false;
+        #[cfg(feature = "virtio")]
         if let Some((_, iommu_attached_devices)) = &self.iommu_attached_devices {
             if iommu_attached_devices.contains(&pci_device_bdf) {
                 iommu_attached = true;
@@ -3900,6 +4068,7 @@ impl DeviceManager {
             .ok_or(DeviceManagerError::MissingPciDevice)?;
         let (pci_device, bus_device, virtio_device, remove_dma_handler) = match pci_device_handle {
             // No need to remove any virtio-mem mapping here as the container outlives all devices
+            #[cfg(feature = "vfio-user")]
             PciDeviceHandle::Vfio(vfio_pci_device) => (
                 Arc::clone(&vfio_pci_device) as Arc<Mutex<dyn PciDevice>>,
                 Arc::clone(&vfio_pci_device) as Arc<Mutex<dyn BusDevice>>,
@@ -3938,6 +4107,7 @@ impl DeviceManager {
                     dev.dma_handler().is_some() && !iommu_attached,
                 )
             }
+            #[cfg(feature = "vfio-user")]
             PciDeviceHandle::VfioUser(vfio_user_pci_device) => {
                 let mut dev = vfio_user_pci_device.lock().unwrap();
                 for (_, zone) in self.memory_manager.lock().unwrap().memory_zones().iter() {
@@ -3956,6 +4126,7 @@ impl DeviceManager {
             }
         };
 
+        #[cfg(feature = "virtio-mem")]
         if remove_dma_handler {
             for virtio_mem_device in self.virtio_mem_devices.iter() {
                 virtio_mem_device
@@ -4023,6 +4194,7 @@ impl DeviceManager {
 
             virtio_device.lock().unwrap().shutdown();
 
+            #[cfg(feature = "virtio")]
             self.virtio_devices
                 .retain(|handler| !Arc::ptr_eq(&handler.virtio_device, &virtio_device));
         }
@@ -4034,7 +4206,7 @@ impl DeviceManager {
         Ok(())
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio")]
     fn hotplug_virtio_pci_device(
         &mut self,
         handle: MetaVirtioDevice,
@@ -4064,6 +4236,7 @@ impl DeviceManager {
         Ok(PciDeviceInfo { id: handle.id, bdf })
     }
 
+    #[cfg(feature = "virtio")]
     fn is_iommu_segment(&self, pci_segment_id: u16) -> bool {
         self.config
             .lock()
@@ -4080,7 +4253,7 @@ impl DeviceManager {
             .unwrap_or_default()
     }
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     pub fn add_disk(&mut self, disk_cfg: &mut DiskConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if disk_cfg.iommu && !self.is_iommu_segment(disk_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4090,13 +4263,13 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     pub fn add_fs(&mut self, fs_cfg: &mut FsConfig) -> DeviceManagerResult<PciDeviceInfo> {
         let device = self.make_virtio_fs_device(fs_cfg)?;
         self.hotplug_virtio_pci_device(device)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     pub fn add_pmem(&mut self, pmem_cfg: &mut PmemConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if pmem_cfg.iommu && !self.is_iommu_segment(pmem_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4106,7 +4279,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     pub fn add_net(&mut self, net_cfg: &mut NetConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if net_cfg.iommu && !self.is_iommu_segment(net_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4116,7 +4289,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vpda")]
     pub fn add_vdpa(&mut self, vdpa_cfg: &mut VdpaConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if vdpa_cfg.iommu && !self.is_iommu_segment(vdpa_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4126,7 +4299,7 @@ impl DeviceManager {
         self.hotplug_virtio_pci_device(device)
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     pub fn add_vsock(&mut self, vsock_cfg: &mut VsockConfig) -> DeviceManagerResult<PciDeviceInfo> {
         if vsock_cfg.iommu && !self.is_iommu_segment(vsock_cfg.pci_segment) {
             return Err(DeviceManagerError::InvalidIommuHotplug);
@@ -4139,6 +4312,7 @@ impl DeviceManager {
     pub fn counters(&self) -> HashMap<String, HashMap<&'static str, Wrapping<u64>>> {
         let mut counters = HashMap::new();
 
+        #[cfg(feature = "virtio")]
         for handle in &self.virtio_devices {
             let virtio_device = handle.virtio_device.lock().unwrap();
             if let Some(device_counters) = virtio_device.counters() {
@@ -4149,6 +4323,7 @@ impl DeviceManager {
         counters
     }
 
+    #[cfg(feature = "virtio-balloon")]
     pub fn resize_balloon(&mut self, size: u64) -> DeviceManagerResult<()> {
         if let Some(balloon) = &self.balloon {
             return balloon
@@ -4162,6 +4337,7 @@ impl DeviceManager {
         Err(DeviceManagerError::MissingVirtioBalloon)
     }
 
+    #[cfg(feature = "virtio-balloon")]
     pub fn balloon_size(&self) -> u64 {
         if let Some(balloon) = &self.balloon {
             return balloon.lock().unwrap().get_actual();
@@ -4247,6 +4423,7 @@ impl DeviceManager {
             .map_err(DeviceManagerError::PowerButtonNotification);
     }
 
+    #[cfg(feature = "virtio")]
     pub fn iommu_attached_devices(&self) -> &Option<(PciBdf, Vec<PciBdf>)> {
         &self.iommu_attached_devices
     }
@@ -4257,7 +4434,7 @@ impl DeviceManager {
     }
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-mem")]
 fn numa_node_id_from_memory_zone_id(numa_nodes: &NumaNodes, memory_zone_id: &str) -> Option<u32> {
     for (numa_node_id, numa_node) in numa_nodes.iter() {
         if numa_node.memory_zones.contains(&memory_zone_id.to_owned()) {
@@ -4518,6 +4695,10 @@ impl Snapshottable for DeviceManager {
 
         // Now that DeviceManager is updated with the right states, it's time
         // to create the devices based on the configuration.
+        #[cfg(not(feature = "virtio-console"))]
+        self.create_devices(None)
+            .map_err(|e| MigratableError::Restore(anyhow!("Could not create devices {:?}", e)))?;
+        #[cfg(feature = "virtio-console")]
         self.create_devices(None, None, None)
             .map_err(|e| MigratableError::Restore(anyhow!("Could not create devices {:?}", e)))?;
 
@@ -4677,6 +4858,7 @@ impl BusDevice for DeviceManager {
 
 impl Drop for DeviceManager {
     fn drop(&mut self) {
+        #[cfg(feature = "virtio")]
         for handle in self.virtio_devices.drain(..) {
             handle.virtio_device.lock().unwrap().shutdown();
         }

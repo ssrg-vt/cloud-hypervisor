@@ -126,6 +126,7 @@ impl PciSegment {
         Self::new(0, address_manager, allocator, pci_irq_slots)
     }
 
+    #[cfg(feature = "virtio")]
     pub(crate) fn next_device_bdf(&self) -> DeviceManagerResult<PciBdf> {
         Ok(PciBdf::new(
             self.id,

@@ -28,19 +28,31 @@
 //!    response channel Receiver.
 //! 5. The thread handles the response and forwards potential errors.
 
-pub use self::http::start_http_fd_thread;
-pub use self::http::start_http_path_thread;
+//pub use self::http::start_http_fd_thread;
+//pub use self::http::start_http_path_thread;
 
-pub mod http;
-pub mod http_endpoint;
+//pub mod http;
+//pub mod http_endpoint;
 
-#[cfg(feature = "shrink")]
-use crate::config::{
-    DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,
-};
-use crate::config::{
-    DeviceConfig, RestoreConfig, UserDeviceConfig,VmConfig,
-};
+use crate::config::VmConfig;
+#[cfg(feature = "virtio-block")]
+use crate::config::DiskConfig;
+#[cfg(feature = "virtio-fs")]
+use crate::config::FsConfig;
+#[cfg(feature = "virtio-net")]
+use crate::config::NetConfig;
+#[cfg(feature = "virtio-pmem")]
+use crate::config::PmemConfig;
+#[cfg(feature = "virtio-vfio")]
+use crate::config::DeviceConfig;
+#[cfg(feature = "virtio-vpda")]
+use crate::config::VdpaConfig;
+#[cfg(feature = "vfio-user")]
+use crate::config::UserDeviceConfig;
+#[cfg(feature = "virtio-vsock")]
+use crate::config::VsockConfig;
+#[cfg(feature = "migration")]
+use crate::config::RestoreConfig;
 use crate::device_tree::DeviceTree;
 use crate::vm::{Error as VmError, VmState};
 use micro_http::Body;
@@ -95,18 +107,22 @@ pub enum ApiError {
     /// The VM could not reboot.
     VmReboot(VmError),
 
+    #[cfg(feature = "migration")]
     /// The VM could not be snapshotted.
     VmSnapshot(VmError),
 
+    #[cfg(feature = "migration")]
     /// The VM could not restored.
     VmRestore(VmError),
 
     /// The VMM could not shutdown.
     VmmShutdown(VmError),
 
+    #[cfg(feature = "resize")]
     /// The VM could not be resized
     VmResize(VmError),
 
+    #[cfg(feature = "resize")]
     /// The memory zone could not be resized.
     VmResizeZone(VmError),
 
@@ -167,6 +183,7 @@ pub struct VmmPingResponse {
     pub version: String,
 }
 
+#[cfg(feature = "resize")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmResizeData {
     pub desired_vcpus: Option<u8>,
@@ -174,6 +191,7 @@ pub struct VmResizeData {
     pub desired_balloon: Option<u64>,
 }
 
+#[cfg(feature = "resize")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmResizeZoneData {
     pub id: String,
@@ -185,18 +203,21 @@ pub struct VmRemoveDeviceData {
     pub id: String,
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmSnapshotConfig {
     /// The snapshot destination URL
     pub destination_url: String,
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmReceiveMigrationData {
     /// URL for the reception of migration state
     pub receiver_url: String,
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmSendMigrationData {
     /// URL to migrate the VM to
@@ -249,9 +270,11 @@ pub enum ApiRequest {
     /// Request the VMM API server status
     VmmPing(Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Pause a VM.
     VmPause(Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Resume a VM.
     VmResume(Sender<ApiResponse>),
 
@@ -273,56 +296,62 @@ pub enum ApiRequest {
     /// VMM process.
     VmmShutdown(Sender<ApiResponse>),
 
+    #[cfg(feature = "resize")]
     /// Resize the VM.
     VmResize(Arc<VmResizeData>, Sender<ApiResponse>),
 
+    #[cfg(feature = "resize")]
     /// Resize the memory zone.
     VmResizeZone(Arc<VmResizeZoneData>, Sender<ApiResponse>),
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     /// Add a device to the VM.
     VmAddDevice(Arc<DeviceConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "vfio_user")]
+    #[cfg(feature = "vfio-user")]
     /// Add a user device to the VM.
     VmAddUserDevice(Arc<UserDeviceConfig>, Sender<ApiResponse>),
 
     /// Remove a device from the VM.
     VmRemoveDevice(Arc<VmRemoveDeviceData>, Sender<ApiResponse>),
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     /// Add a disk to the VM.
     VmAddDisk(Arc<DiskConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     /// Add a fs to the VM.
     VmAddFs(Arc<FsConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     /// Add a pmem device to the VM.
     VmAddPmem(Arc<PmemConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     /// Add a network device to the VM.
     VmAddNet(Arc<NetConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vpda")]
     /// Add a vDPA device to the VM.
     VmAddVdpa(Arc<VdpaConfig>, Sender<ApiResponse>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     /// Add a vsock device to the VM.
     VmAddVsock(Arc<VsockConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Take a VM snapshot
     VmSnapshot(Arc<VmSnapshotConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Restore from a VM snapshot
     VmRestore(Arc<RestoreConfig>, Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Incoming migration
     VmReceiveMigration(Arc<VmReceiveMigrationData>, Sender<ApiResponse>),
 
+    #[cfg(feature = "migration")]
     /// Outgoing migration
     VmSendMigration(Arc<VmSendMigrationData>, Sender<ApiResponse>),
 
@@ -364,65 +393,73 @@ pub enum VmAction {
     /// Reboot a VM
     Reboot,
 
+    #[cfg(feature = "migration")]
     /// Pause a VM
     Pause,
 
+    #[cfg(feature = "migration")]
     /// Resume a VM
     Resume,
 
     /// Return VM counters
     Counters,
 
-    #[cfg(feature = "vfio_user")]
+    #[cfg(feature = "vfio-vfio")]
     /// Add VFIO device
     AddDevice(Arc<DeviceConfig>),
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     /// Add disk
     AddDisk(Arc<DiskConfig>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     /// Add filesystem
     AddFs(Arc<FsConfig>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     /// Add pmem
     AddPmem(Arc<PmemConfig>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     /// Add network
     AddNet(Arc<NetConfig>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vpda")]
     /// Add vdpa
     AddVdpa(Arc<VdpaConfig>),
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     /// Add vsock
     AddVsock(Arc<VsockConfig>),
 
-    #[cfg(feature = "vfio_user")]
+    #[cfg(feature = "vfio-user")]
     /// Add user  device
     AddUserDevice(Arc<UserDeviceConfig>),
 
     /// Remove VFIO device
     RemoveDevice(Arc<VmRemoveDeviceData>),
 
+    #[cfg(feature = "resize")]
     /// Resize VM
     Resize(Arc<VmResizeData>),
 
+    #[cfg(feature = "resize")]
     /// Resize memory zone
     ResizeZone(Arc<VmResizeZoneData>),
 
+    #[cfg(feature = "migration")]
     /// Restore VM
     Restore(Arc<RestoreConfig>),
 
+    #[cfg(feature = "migration")]
     /// Snapshot VM
     Snapshot(Arc<VmSnapshotConfig>),
 
+    #[cfg(feature = "migration")]
     /// Incoming migration
     ReceiveMigration(Arc<VmReceiveMigrationData>),
 
+    #[cfg(feature = "migration")]
     /// Outgoing migration
     SendMigration(Arc<VmSendMigrationData>),
 
@@ -443,31 +480,39 @@ fn vm_action(
         Delete => ApiRequest::VmDelete(response_sender),
         Shutdown => ApiRequest::VmShutdown(response_sender),
         Reboot => ApiRequest::VmReboot(response_sender),
+        #[cfg(feature = "migration")]
         Pause => ApiRequest::VmPause(response_sender),
+        #[cfg(feature = "migration")]
         Resume => ApiRequest::VmResume(response_sender),
         Counters => ApiRequest::VmCounters(response_sender),
-        #[cfg(target_arch = "vhost_user")]
+        #[cfg(feature = "vhost-user")]
         AddDevice(v) => ApiRequest::VmAddDevice(v, response_sender),
-        #[cfg(target_arch = "shrink")]
+        #[cfg(feature = "virtio-block")]
         AddDisk(v) => ApiRequest::VmAddDisk(v, response_sender),
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio-fs")]
         AddFs(v) => ApiRequest::VmAddFs(v, response_sender),
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio-pmem")]
         AddPmem(v) => ApiRequest::VmAddPmem(v, response_sender),
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio-net")]
         AddNet(v) => ApiRequest::VmAddNet(v, response_sender),
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio-vpda")]
         AddVdpa(v) => ApiRequest::VmAddVdpa(v, response_sender),
-        #[cfg(feature = "shrink")]
+        #[cfg(feature = "virtio-vsock")]
         AddVsock(v) => ApiRequest::VmAddVsock(v, response_sender),
-        #[cfg(feature = "vfio_user")]
+        #[cfg(feature = "vfio-user")]
         AddUserDevice(v) => ApiRequest::VmAddUserDevice(v, response_sender),
         RemoveDevice(v) => ApiRequest::VmRemoveDevice(v, response_sender),
+        #[cfg(feature = "resize")]
         Resize(v) => ApiRequest::VmResize(v, response_sender),
+        #[cfg(feature = "resize")]
         ResizeZone(v) => ApiRequest::VmResizeZone(v, response_sender),
+        #[cfg(feature = "migration")]
         Restore(v) => ApiRequest::VmRestore(v, response_sender),
+        #[cfg(feature = "migration")]
         Snapshot(v) => ApiRequest::VmSnapshot(v, response_sender),
+        #[cfg(feature = "migration")]
         ReceiveMigration(v) => ApiRequest::VmReceiveMigration(v, response_sender),
+        #[cfg(feature = "migration")]
         SendMigration(v) => ApiRequest::VmSendMigration(v, response_sender),
         PowerButton => ApiRequest::VmPowerButton(response_sender),
     };
@@ -501,10 +546,12 @@ pub fn vm_reboot(api_evt: EventFd, api_sender: Sender<ApiRequest>) -> ApiResult<
     vm_action(api_evt, api_sender, VmAction::Reboot)
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_pause(api_evt: EventFd, api_sender: Sender<ApiRequest>) -> ApiResult<Option<Body>> {
     vm_action(api_evt, api_sender, VmAction::Pause)
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_resume(api_evt: EventFd, api_sender: Sender<ApiRequest>) -> ApiResult<Option<Body>> {
     vm_action(api_evt, api_sender, VmAction::Resume)
 }
@@ -520,6 +567,7 @@ pub fn vm_power_button(
     vm_action(api_evt, api_sender, VmAction::PowerButton)
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_receive_migration(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -528,6 +576,7 @@ pub fn vm_receive_migration(
     vm_action(api_evt, api_sender, VmAction::ReceiveMigration(data))
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_send_migration(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -536,6 +585,7 @@ pub fn vm_send_migration(
     vm_action(api_evt, api_sender, VmAction::SendMigration(data))
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_snapshot(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -544,6 +594,7 @@ pub fn vm_snapshot(
     vm_action(api_evt, api_sender, VmAction::Snapshot(data))
 }
 
+#[cfg(feature = "migration")]
 pub fn vm_restore(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -599,6 +650,7 @@ pub fn vmm_shutdown(api_evt: EventFd, api_sender: Sender<ApiRequest>) -> ApiResu
     Ok(())
 }
 
+#[cfg(feature = "resize")]
 pub fn vm_resize(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -607,6 +659,7 @@ pub fn vm_resize(
     vm_action(api_evt, api_sender, VmAction::Resize(data))
 }
 
+#[cfg(feature = "resize")]
 pub fn vm_resize_zone(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -615,7 +668,7 @@ pub fn vm_resize_zone(
     vm_action(api_evt, api_sender, VmAction::ResizeZone(data))
 }
 
-#[cfg(feature = "vfio_user")]
+#[cfg(feature = "vfio-user")]
 pub fn vm_add_device(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -624,7 +677,7 @@ pub fn vm_add_device(
     vm_action(api_evt, api_sender, VmAction::AddDevice(data))
 }
 
-#[cfg(feature = "vfio_user")]
+#[cfg(feature = "vfio-user")]
 pub fn vm_add_user_device(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -641,7 +694,7 @@ pub fn vm_remove_device(
     vm_action(api_evt, api_sender, VmAction::RemoveDevice(data))
 }
 
-#[cfg(target_arch = "shrink")]
+#[cfg(feature = "virtio-block")]
 pub fn vm_add_disk(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -650,7 +703,7 @@ pub fn vm_add_disk(
     vm_action(api_evt, api_sender, VmAction::AddDisk(data))
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-fs")]
 pub fn vm_add_fs(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -659,7 +712,7 @@ pub fn vm_add_fs(
     vm_action(api_evt, api_sender, VmAction::AddFs(data))
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-pmem")]
 pub fn vm_add_pmem(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -668,7 +721,7 @@ pub fn vm_add_pmem(
     vm_action(api_evt, api_sender, VmAction::AddPmem(data))
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-net")]
 pub fn vm_add_net(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -677,7 +730,7 @@ pub fn vm_add_net(
     vm_action(api_evt, api_sender, VmAction::AddNet(data))
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-vpda")]
 pub fn vm_add_vdpa(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -686,7 +739,7 @@ pub fn vm_add_vdpa(
     vm_action(api_evt, api_sender, VmAction::AddVdpa(data))
 }
 
-#[cfg(feature = "shrink")]
+#[cfg(feature = "virtio-vsock")]
 pub fn vm_add_vsock(
     api_evt: EventFd,
     api_sender: Sender<ApiRequest>,

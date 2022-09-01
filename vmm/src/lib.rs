@@ -12,49 +12,80 @@ extern crate log;
 #[macro_use]
 extern crate serde_derive;
 
+#[cfg(feature = "migration")]
 use crate::api::{
-    ApiError, ApiRequest, ApiResponse, ApiResponsePayload, VmInfo, VmReceiveMigrationData,
-    VmSendMigrationData, VmmPingResponse,
+    VmReceiveMigrationData, VmSendMigrationData,
 };
-#[cfg(feature = "shrink")]
-use crate::config::{
-    DiskConfig, FsConfig, NetConfig, PmemConfig, VdpaConfig, VsockConfig,
+use crate::api::{
+    ApiError, ApiRequest, ApiResponse, ApiResponsePayload, VmInfo, VmmPingResponse,
 };
-use crate::config::{
-    add_to_config, DeviceConfig, RestoreConfig,
-    UserDeviceConfig, VmConfig,
-};
+use crate::config::VmConfig;
+#[cfg(feature = "virtio")]
+use crate::config::add_to_config;
+#[cfg(feature = "virtio-block")]
+use crate::config::DiskConfig;
+#[cfg(feature = "virtio-fs")]
+use crate::config::FsConfig;
+#[cfg(feature = "virtio-net")]
+use crate::config::NetConfig;
+#[cfg(feature = "virtio-pmem")]
+use crate::config::PmemConfig;
+#[cfg(feature = "virtio-vfio")]
+use crate::config::DeviceConfig;
+#[cfg(feature = "virtio-vpda")]
+use crate::config::VdpaConfig;
+#[cfg(feature = "vfio-user")]
+use crate::config::UserDeviceConfig;
+#[cfg(feature = "virtio-vsock")]
+use crate::config::VsockConfig;
+#[cfg(feature = "migration")]
+use crate::config::RestoreConfig;
+#[cfg(feature = "migration")]
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 use crate::migration::get_vm_snapshot;
+#[cfg(feature = "migration")]
 use crate::migration::{recv_vm_config, recv_vm_state};
 use crate::seccomp_filters::{get_seccomp_filter, Thread};
 use crate::vm::{Error as VmError, Vm, VmState};
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 use libc::EFD_NONBLOCK;
+#[cfg(feature = "migration")]
 use memory_manager::MemoryManagerSnapshotData;
+#[cfg(feature = "virtio")]
 use pci::PciBdf;
 use seccompiler::{apply_filter, SeccompAction};
+#[cfg(feature = "virtio")]
 use serde::ser::{Serialize, SerializeStruct, Serializer};
+#[cfg(feature = "migration")]
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
+#[cfg(feature = "migration")]
 use std::io::{Read, Write};
 use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+#[cfg(feature = "migration")]
 use std::os::unix::net::UnixListener;
+#[cfg(feature = "migration")]
 use std::os::unix::net::UnixStream;
+#[cfg(any(feature = "migration", feature = "gdb"))]
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvError, SendError, Sender};
 use std::sync::{Arc, Mutex};
 use std::{result, thread};
 use thiserror::Error;
 use vm_memory::bitmap::AtomicBitmap;
+#[cfg(feature = "migration")]
 use vm_migration::{protocol::*, Migratable};
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
+#[cfg(feature = "migration")]
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 
 mod acpi;
 pub mod api;
+#[cfg(feature = "virtio-console")]
 mod clone3;
 pub mod config;
 pub mod cpu;
@@ -70,6 +101,7 @@ mod pci_segment;
 pub mod seccomp_filters;
 mod serial_buffer;
 mod serial_manager;
+#[cfg(feature = "virtio-console")]
 mod sigwinch_listener;
 pub mod vm;
 
@@ -174,6 +206,7 @@ pub enum EpollDispatch {
     Exit = 0,
     Reset = 1,
     Api = 2,
+    #[cfg(feature = "virtio")]
     ActivateVirtioDevices = 3,
     Debug = 4,
     Unknown,
@@ -186,6 +219,7 @@ impl From<u64> for EpollDispatch {
             0 => Exit,
             1 => Reset,
             2 => Api,
+            #[cfg(feature = "virtio")]
             3 => ActivateVirtioDevices,
             4 => Debug,
             _ => Unknown,
@@ -229,11 +263,13 @@ impl AsRawFd for EpollContext {
     }
 }
 
+#[cfg(feature = "virtio")]
 pub struct PciDeviceInfo {
     pub id: String,
     pub bdf: PciBdf,
 }
 
+#[cfg(feature = "virtio")]
 impl Serialize for PciDeviceInfo {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -310,6 +346,8 @@ pub fn start_vmm_thread(
             .map_err(Error::VmmThreadSpawn)?
     };
 
+
+    #[cfg(feature = "http")]
     // The VMM thread is started, we can start serving HTTP requests
     if let Some(http_path) = http_path {
         api::start_http_path_thread(
@@ -341,6 +379,7 @@ pub fn start_vmm_thread(
     Ok(thread)
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize)]
 struct VmMigrationConfig {
     vm_config: Arc<Mutex<VmConfig>>,
@@ -363,6 +402,7 @@ pub struct Vmm {
     vm_config: Option<Arc<Mutex<VmConfig>>>,
     seccomp_action: SeccompAction,
     hypervisor: Arc<dyn hypervisor::Hypervisor>,
+    #[cfg(feature = "virtio")]
     activate_evt: EventFd,
 }
 
@@ -378,6 +418,7 @@ impl Vmm {
     ) -> Result<Self> {
         let mut epoll = EpollContext::new().map_err(Error::Epoll)?;
         let reset_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::EventFdCreate)?;
+        #[cfg(feature = "virtio")]
         let activate_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::EventFdCreate)?;
 
         epoll
@@ -388,6 +429,7 @@ impl Vmm {
             .add_event(&reset_evt, EpollDispatch::Reset)
             .map_err(Error::Epoll)?;
 
+        #[cfg(feature = "virtio")]
         epoll
             .add_event(&activate_evt, EpollDispatch::ActivateVirtioDevices)
             .map_err(Error::Epoll)?;
@@ -415,6 +457,7 @@ impl Vmm {
             vm_config: None,
             seccomp_action,
             hypervisor,
+            #[cfg(feature = "virtio")]
             activate_evt,
         })
     }
@@ -445,6 +488,7 @@ impl Vmm {
                 .vm_debug_evt
                 .try_clone()
                 .map_err(VmError::EventFdClone)?;
+            #[cfg(feature = "virtio")]
             let activate_evt = self
                 .activate_evt
                 .try_clone()
@@ -459,9 +503,12 @@ impl Vmm {
                     vm_debug_evt,
                     &self.seccomp_action,
                     self.hypervisor.clone(),
+                    #[cfg(feature = "virtio")]
                     activate_evt,
                     None,
+                    #[cfg(feature = "virtio-console")]
                     None,
+                    #[cfg(feature = "virtio-console")]
                     None,
                 )?;
 
@@ -477,6 +524,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_pause(&mut self) -> result::Result<(), VmError> {
         if let Some(ref mut vm) = self.vm {
             vm.pause().map_err(VmError::Pause)
@@ -485,6 +533,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_resume(&mut self) -> result::Result<(), VmError> {
         if let Some(ref mut vm) = self.vm {
             vm.resume().map_err(VmError::Resume)
@@ -493,6 +542,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_snapshot(&mut self, destination_url: &str) -> result::Result<(), VmError> {
         if let Some(ref mut vm) = self.vm {
             vm.snapshot()
@@ -506,6 +556,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_restore(&mut self, restore_cfg: RestoreConfig) -> result::Result<(), VmError> {
         if self.vm.is_some() || self.vm_config.is_some() {
             return Err(VmError::VmAlreadyCreated);
@@ -525,6 +576,7 @@ impl Vmm {
         #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
         let vm_snapshot = get_vm_snapshot(&snapshot).map_err(VmError::Restore)?;
 
+        #[cfg(feature = "migration")]
         #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
         self.vm_check_cpuid_compatibility(&vm_config, &vm_snapshot.common_cpuid)
             .map_err(VmError::Restore)?;
@@ -538,6 +590,7 @@ impl Vmm {
             .vm_debug_evt
             .try_clone()
             .map_err(VmError::EventFdClone)?;
+        #[cfg(feature = "virtio")]
         let activate_evt = self
             .activate_evt
             .try_clone()
@@ -554,6 +607,7 @@ impl Vmm {
             restore_cfg.prefault,
             &self.seccomp_action,
             self.hypervisor.clone(),
+            #[cfg(feature = "virtio")]
             activate_evt,
         )?;
         self.vm = Some(vm);
@@ -576,20 +630,31 @@ impl Vmm {
 
     fn vm_reboot(&mut self) -> result::Result<(), VmError> {
         // First we stop the current VM
-        let (config, serial_pty, console_pty, console_resize_pipe) =
+        let configs =
             if let Some(mut vm) = self.vm.take() {
                 let config = vm.get_config();
                 let serial_pty = vm.serial_pty();
+                #[cfg(feature = "virtio-console")]
                 let console_pty = vm.console_pty();
+                #[cfg(feature = "virtio-console")]
                 let console_resize_pipe = vm
                     .console_resize_pipe()
                     .as_ref()
                     .map(|pipe| pipe.try_clone().unwrap());
                 vm.shutdown()?;
-                (config, serial_pty, console_pty, console_resize_pipe)
+                (config, serial_pty,
+                    #[cfg(feature = "virtio-console")]
+                    console_pty,
+                    #[cfg(feature = "virtio-console")]
+                    console_resize_pipe)
             } else {
                 return Err(VmError::VmNotCreated);
             };
+
+        #[cfg(feature = "virtio-console")]
+        let (config, serial_pty, console_pty, console_resize_pipe) = configs;
+        #[cfg(not(feature = "virtio-console"))]
+        let (config, serial_pty) = configs; 
 
         let exit_evt = self.exit_evt.try_clone().map_err(VmError::EventFdClone)?;
         let reset_evt = self.reset_evt.try_clone().map_err(VmError::EventFdClone)?;
@@ -598,6 +663,7 @@ impl Vmm {
             .vm_debug_evt
             .try_clone()
             .map_err(VmError::EventFdClone)?;
+        #[cfg(feature = "virtio")]
         let activate_evt = self
             .activate_evt
             .try_clone()
@@ -619,9 +685,12 @@ impl Vmm {
             debug_evt,
             &self.seccomp_action,
             self.hypervisor.clone(),
+            #[cfg(feature = "virtio")]
             activate_evt,
             serial_pty,
+            #[cfg(feature = "virtio-console")]
             console_pty,
+            #[cfg(feature = "virtio-console")]
             console_resize_pipe,
         )?;
 
@@ -644,6 +713,7 @@ impl Vmm {
                 let config = Arc::clone(config);
 
                 let mut memory_actual_size = config.lock().unwrap().memory.total_size();
+                #[cfg(feature = "virtio-balloon")]
                 if let Some(vm) = &self.vm {
                     memory_actual_size -= vm.balloon_size();
                 }
@@ -690,6 +760,7 @@ impl Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn vm_resize(
         &mut self,
         desired_vcpus: Option<u8>,
@@ -721,7 +792,8 @@ impl Vmm {
             Ok(())
         }
     }
-
+ 
+    #[cfg(feature = "migration")]
     fn vm_resize_zone(&mut self, id: String, desired_ram: u64) -> result::Result<(), VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -750,7 +822,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(target_arch = "vhost_user")]
+    #[cfg(feature = "vhost-user")]
     fn vm_add_device(
         &mut self,
         device_cfg: DeviceConfig,
@@ -780,7 +852,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "vfio_user")]
+    #[cfg(feature = "vfio-user")]
     fn vm_add_user_device(
         &mut self,
         device_cfg: UserDeviceConfig,
@@ -823,7 +895,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(target_arch = "shrink")]
+    #[cfg(feature = "virtio-block")]
     fn vm_add_disk(&mut self, disk_cfg: DiskConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -850,7 +922,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-fs")]
     fn vm_add_fs(&mut self, fs_cfg: FsConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -877,7 +949,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-pmem")]
     fn vm_add_pmem(&mut self, pmem_cfg: PmemConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -904,7 +976,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-net")]
     fn vm_add_net(&mut self, net_cfg: NetConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -931,7 +1003,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vpda")]
     fn vm_add_vdpa(&mut self, vdpa_cfg: VdpaConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -958,7 +1030,7 @@ impl Vmm {
         }
     }
 
-    #[cfg(feature = "shrink")]
+    #[cfg(feature = "virtio-vsock")]
     fn vm_add_vsock(&mut self, vsock_cfg: VsockConfig) -> result::Result<Option<Vec<u8>>, VmError> {
         self.vm_config.as_ref().ok_or(VmError::VmNotCreated)?;
 
@@ -1012,6 +1084,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_config<T>(
         &mut self,
         req: &Request,
@@ -1049,6 +1122,7 @@ impl Vmm {
         let debug_evt = self.vm_debug_evt.try_clone().map_err(|e| {
             MigratableError::MigrateReceive(anyhow!("Error cloning debug EventFd: {}", e))
         })?;
+        #[cfg(feature = "virtio")]
         let activate_evt = self.activate_evt.try_clone().map_err(|e| {
             MigratableError::MigrateReceive(anyhow!("Error cloning activate EventFd: {}", e))
         })?;
@@ -1062,6 +1136,7 @@ impl Vmm {
             debug_evt,
             &self.seccomp_action,
             self.hypervisor.clone(),
+            #[cfg(feature = "virtio")]
             activate_evt,
             &vm_migration_config.memory_manager_data,
             existing_memory_files,
@@ -1075,6 +1150,7 @@ impl Vmm {
         Ok(vm)
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_state<T>(
         &mut self,
         req: &Request,
@@ -1106,6 +1182,7 @@ impl Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_memory<T>(
         &mut self,
         req: &Request,
@@ -1127,6 +1204,7 @@ impl Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn socket_url_to_path(url: &str) -> result::Result<PathBuf, MigratableError> {
         url.strip_prefix("unix:")
             .ok_or_else(|| {
@@ -1135,6 +1213,7 @@ impl Vmm {
             .map(|s| s.into())
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_migration(
         &mut self,
         receive_data_migration: VmReceiveMigrationData,
@@ -1264,6 +1343,7 @@ impl Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     // Returns true if there were dirty pages to send
     fn vm_maybe_send_dirty_pages<T>(
         vm: &mut Vm,
@@ -1297,6 +1377,7 @@ impl Vmm {
         Ok(true)
     }
 
+    #[cfg(feature = "migration")]
     fn send_migration(
         vm: &mut Vm,
         #[cfg(all(feature = "kvm", target_arch = "x86_64"))] hypervisor: Arc<
@@ -1447,6 +1528,7 @@ impl Vmm {
         vm.complete_migration()
     }
 
+    #[cfg(feature = "migration")]
     fn vm_send_migration(
         &mut self,
         send_data_migration: VmSendMigrationData,
@@ -1507,6 +1589,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
     fn vm_check_cpuid_compatibility(
         &self,
@@ -1591,6 +1674,7 @@ impl Vmm {
                         self.reset_evt.read().map_err(Error::EventFdRead)?;
                         self.vm_reboot().map_err(Error::VmReboot)?;
                     }
+                    #[cfg(feature = "virtio")]
                     EpollDispatch::ActivateVirtioDevices => {
                         if let Some(ref vm) = self.vm {
                             let count = self.activate_evt.read().map_err(Error::EventFdRead)?;
@@ -1664,6 +1748,7 @@ impl Vmm {
 
                                 sender.send(Ok(response)).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmPause(sender) => {
                                 let response = self
                                     .vm_pause()
@@ -1672,6 +1757,7 @@ impl Vmm {
 
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmResume(sender) => {
                                 let response = self
                                     .vm_resume()
@@ -1680,6 +1766,7 @@ impl Vmm {
 
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmSnapshot(snapshot_data, sender) => {
                                 let response = self
                                     .vm_snapshot(&snapshot_data.destination_url)
@@ -1688,6 +1775,7 @@ impl Vmm {
 
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmRestore(restore_data, sender) => {
                                 let response = self
                                     .vm_restore(restore_data.as_ref().clone())
@@ -1706,6 +1794,7 @@ impl Vmm {
 
                                 break 'outer;
                             }
+                            #[cfg(feature = "resize")]
                             ApiRequest::VmResize(resize_data, sender) => {
                                 let response = self
                                     .vm_resize(
@@ -1717,6 +1806,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "resize")]
                             ApiRequest::VmResizeZone(resize_zone_data, sender) => {
                                 let response = self
                                     .vm_resize_zone(
@@ -1727,7 +1817,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(target_arch = "vhost_user")]
+                            #[cfg(feature = "vhost-user")]
                             ApiRequest::VmAddDevice(add_device_data, sender) => {
                                 let response = self
                                     .vm_add_device(add_device_data.as_ref().clone())
@@ -1735,7 +1825,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "vfio_user")]
+                            #[cfg(feature = "vfio-user")]
                             ApiRequest::VmAddUserDevice(add_device_data, sender) => {
                                 let response = self
                                     .vm_add_user_device(add_device_data.as_ref().clone())
@@ -1750,7 +1840,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(target_arch = "shrink")]
+                            #[cfg(feature = "virtio-block")]
                             ApiRequest::VmAddDisk(add_disk_data, sender) => {
                                 let response = self
                                     .vm_add_disk(add_disk_data.as_ref().clone())
@@ -1758,7 +1848,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "shrink")]
+                            #[cfg(feature = "virtio-fs")]
                             ApiRequest::VmAddFs(add_fs_data, sender) => {
                                 let response = self
                                     .vm_add_fs(add_fs_data.as_ref().clone())
@@ -1766,7 +1856,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "shrink")]
+                            #[cfg(feature = "virtio-pmem")]
                             ApiRequest::VmAddPmem(add_pmem_data, sender) => {
                                 let response = self
                                     .vm_add_pmem(add_pmem_data.as_ref().clone())
@@ -1774,7 +1864,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "shrink")]
+                            #[cfg(feature = "virtio-net")]
                             ApiRequest::VmAddNet(add_net_data, sender) => {
                                 let response = self
                                     .vm_add_net(add_net_data.as_ref().clone())
@@ -1782,7 +1872,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "shrink")]
+                            #[cfg(feature = "virtio-vpda")]
                             ApiRequest::VmAddVdpa(add_vdpa_data, sender) => {
                                 let response = self
                                     .vm_add_vdpa(add_vdpa_data.as_ref().clone())
@@ -1790,7 +1880,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
-                            #[cfg(feature = "shrink")]
+                            #[cfg(feature = "virtio-vsock")]
                             ApiRequest::VmAddVsock(add_vsock_data, sender) => {
                                 let response = self
                                     .vm_add_vsock(add_vsock_data.as_ref().clone())
@@ -1805,6 +1895,7 @@ impl Vmm {
                                     .map(ApiResponsePayload::VmAction);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmReceiveMigration(receive_migration_data, sender) => {
                                 let response = self
                                     .vm_receive_migration(receive_migration_data.as_ref().clone())
@@ -1812,6 +1903,7 @@ impl Vmm {
                                     .map(|_| ApiResponsePayload::Empty);
                                 sender.send(response).map_err(Error::ApiResponseSend)?;
                             }
+                            #[cfg(feature = "migration")]
                             ApiRequest::VmSendMigration(send_migration_data, sender) => {
                                 let response = self
                                     .vm_send_migration(send_migration_data.as_ref().clone())

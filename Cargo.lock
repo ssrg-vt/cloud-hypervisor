@@ -181,6 +181,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc32c"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3dfea2db42e9927a3845fb268a10a72faed6d416065f77873f05e411457c363e"
+dependencies = [
+ "rustc_version",
+]
+
+[[package]]
 name = "crc64"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -651,7 +660,6 @@ dependencies = [
  "versionize_derive",
  "vfio-bindings",
  "vfio-ioctls",
- "vfio_user",
  "vm-allocator",
  "vm-device",
  "vm-memory",
@@ -854,6 +862,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc_version"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bfa0f585226d2e68097d4f95d113b15b83a82e819ab25717ec0590d9584ef366"
+dependencies = [
+ "semver",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -873,6 +890,12 @@ checksum = "e01d1292a1131b22ccea49f30bd106f1238b5ddeec1a98d39268dcc31d540e68"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "semver"
+version = "1.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93f6841e709003d68bb2deee8c343572bf446003ec20a583e76f7b15cebf3711"
 
 [[package]]
 name = "serde"
@@ -1046,6 +1069,9 @@ name = "uuid"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cfcd319456c4d6ea10087ed423473267e1a071f3bc0aa89f80d60997843c6f0"
+dependencies = [
+ "getrandom",
+]
 
 [[package]]
 name = "vcpkg"
@@ -1108,18 +1134,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "vfio_user"
+name = "vhdx"
 version = "0.1.0"
 dependencies = [
- "anyhow",
+ "byteorder",
+ "crc32c",
  "libc",
  "log",
- "serde",
- "serde_derive",
- "serde_json",
+ "remain",
  "thiserror",
- "vfio-bindings",
- "vm-memory",
+ "uuid",
  "vmm-sys-util",
 ]
 
@@ -1328,6 +1352,7 @@ dependencies = [
  "net_util",
  "option_parser",
  "pci",
+ "qcow",
  "remain",
  "seccompiler",
  "serde",
@@ -1339,7 +1364,7 @@ dependencies = [
  "versionize",
  "versionize_derive",
  "vfio-ioctls",
- "vfio_user",
+ "vhdx",
  "virtio-devices",
  "virtio-queue",
  "vm-allocator",
