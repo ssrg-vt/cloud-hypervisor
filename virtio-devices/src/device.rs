@@ -21,6 +21,7 @@ use std::sync::{
 use std::thread;
 use virtio_queue::Queue;
 use vm_memory::{GuestAddress, GuestMemoryAtomic, GuestUsize};
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable};
 use vm_virtio::AccessPlatform;
 use vm_virtio::VirtioDeviceType;
@@ -303,6 +304,7 @@ impl VirtioCommon {
     }
 
     pub fn reset(&mut self) -> Option<Arc<dyn VirtioInterrupt>> {
+        #[cfg(feature = "migration")]
         // We first must resume the virtio thread if it was paused.
         if self.pause_evt.take().is_some() {
             self.resume().ok()?;
@@ -340,6 +342,7 @@ impl VirtioCommon {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for VirtioCommon {
     fn pause(&mut self) -> std::result::Result<(), MigratableError> {
         info!(

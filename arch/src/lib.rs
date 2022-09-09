@@ -21,6 +21,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use versionize::{VersionMap, Versionize, VersionizeError, VersionizeResult};
 use versionize_derive::Versionize;
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
 
 type GuestMemoryMmap = vm_memory::GuestMemoryMmap<vm_memory::bitmap::AtomicBitmap>;
@@ -73,6 +74,7 @@ pub enum RegionType {
     Reserved,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for RegionType {}
 
 /// Module for aarch64 related functionality.

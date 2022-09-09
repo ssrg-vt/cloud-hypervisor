@@ -52,8 +52,11 @@ use crate::GuestMemoryMmap;
 use crate::GuestRegionMmap;
 #[cfg(feature = "virtio")]
 use crate::PciDeviceInfo;
-use crate::{device_node, DEVICE_MANAGER_SNAPSHOT_ID};
+use crate::device_node;
+#[cfg(feature = "migration")]
+use crate::DEVICE_MANAGER_SNAPSHOT_ID;
 use acpi_tables::{aml, aml::Aml};
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 #[cfg(target_arch = "aarch64")]
 use arch::aarch64::gic::gicv3_its::kvm::KvmGicV3Its;
@@ -160,6 +163,7 @@ use vm_memory::{Address, GuestAddress, GuestUsize};
 use vm_memory::MmapRegion;
 #[cfg(target_arch = "x86_64")]
 use vm_memory::{GuestAddressSpace, GuestMemory};
+#[cfg(feature = "migration")]
 use vm_migration::{
     protocol::MemoryRangeTable, Migratable, MigratableError, Pausable, Snapshot,
     SnapshotDataSection, Snapshottable, Transportable,
@@ -297,6 +301,7 @@ pub enum DeviceManagerError {
     /// Cannot spawn the serial manager thread
     SpawnSerialManager(SerialManagerError),
 
+    #[cfg(feature = "virtio-net")]
     /// Cannot open tap interface
     OpenTap(net_util::TapError),
 
@@ -972,6 +977,7 @@ pub struct DeviceManager {
     // which prevents cyclic dependencies.
     bus_devices: Vec<Arc<Mutex<dyn BusDevice>>>,
 
+    #[cfg(feature = "virtio")]
     // Counter to keep track of the consumed device IDs.
     device_id_cnt: Wrapping<usize>,
 
@@ -1170,6 +1176,7 @@ impl DeviceManager {
             #[cfg(feature = "virtio")]
             virtio_devices: Vec::new(),
             bus_devices: Vec::new(),
+            #[cfg(feature = "virtio")]
             device_id_cnt: Wrapping(0),
             msi_interrupt_manager,
             legacy_interrupt_manager: None,
@@ -1336,6 +1343,7 @@ impl DeviceManager {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> DeviceManagerState {
         DeviceManagerState {
             device_tree: self.device_tree.lock().unwrap().clone(),
@@ -1343,6 +1351,7 @@ impl DeviceManager {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &DeviceManagerState) {
         *self.device_tree.lock().unwrap() = state.device_tree.clone();
         self.device_id_cnt = state.device_id_cnt;
@@ -3772,7 +3781,9 @@ impl DeviceManager {
 
         // Update the device tree with correct resource information.
         node.resources = new_resources;
-        node.migratable = Some(Arc::clone(&virtio_pci_device) as Arc<Mutex<dyn Migratable>>);
+        #[cfg(feature = "migration")] {
+            node.migratable = Some(Arc::clone(&virtio_pci_device) as Arc<Mutex<dyn Migratable>>);
+        }
         node.pci_bdf = Some(pci_device_bdf);
         node.pci_device_handle = Some(PciDeviceHandle::Virtio(virtio_pci_device));
         self.device_tree.lock().unwrap().insert(id, node);
@@ -4350,6 +4361,7 @@ impl DeviceManager {
         self.device_tree.clone()
     }
 
+    #[cfg(feature = "migration")]
     pub fn restore_devices(
         &mut self,
         snapshot: Snapshot,
@@ -4615,6 +4627,7 @@ impl Aml for DeviceManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for DeviceManager {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         for (_, device_node) in self.device_tree.lock().unwrap().iter() {
@@ -4663,6 +4676,7 @@ impl Pausable for DeviceManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for DeviceManager {
     fn id(&self) -> String {
         DEVICE_MANAGER_SNAPSHOT_ID.to_string()
@@ -4688,6 +4702,7 @@ impl Snapshottable for DeviceManager {
         Ok(snapshot)
     }
 
+    #[cfg(feature = "migration")]
     fn restore(&mut self, snapshot: Snapshot) -> std::result::Result<(), MigratableError> {
         // Let's first restore the DeviceManager.
 
@@ -4706,8 +4721,10 @@ impl Snapshottable for DeviceManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for DeviceManager {}
 
+#[cfg(feature = "migration")]
 impl Migratable for DeviceManager {
     fn start_dirty_log(&mut self) -> std::result::Result<(), MigratableError> {
         for (_, device_node) in self.device_tree.lock().unwrap().iter() {

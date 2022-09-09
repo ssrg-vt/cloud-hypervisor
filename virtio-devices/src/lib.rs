@@ -36,8 +36,10 @@ mod rng;
 pub mod seccomp_filters;
 mod thread_helper;
 pub mod transport;
+#[cfg(feature = "virtio-vdpa")]
 pub mod vdpa;
-//pub mod vhost_user;
+#[cfg(feature = "vhost-user")]
+pub mod vhost_user;
 pub mod vsock;
 pub mod watchdog;
 
@@ -53,6 +55,7 @@ pub use self::mem::*;
 pub use self::net::*;
 pub use self::pmem::*;
 pub use self::rng::*;
+#[cfg(feature = "virtio-vdpa")]
 pub use self::vdpa::*;
 pub use self::vsock::*;
 pub use self::watchdog::*;
@@ -114,6 +117,7 @@ pub enum ActivateError {
     CreateSeccompFilter(seccompiler::Error),
     /// Cannot create rate limiter
     CreateRateLimiter(std::io::Error),
+    #[cfg(feature = "virtio-vdpa")]
     /// Failed activating the vDPA device
     ActivateVdpa(vdpa::Error),
 }
@@ -126,12 +130,14 @@ pub type DeviceEventT = u16;
 pub enum Error {
     FailedSignalingUsedQueue(io::Error),
     IoError(io::Error),
+    #[cfg(feature = "virtio-vdpa")]
     VdpaUpdateMemory(vdpa::Error),
     #[cfg(feature = "vhost-user")]
     VhostUserUpdateMemory(vhost_user::Error),
     #[cfg(feature = "vhost-user")]
     VhostUserAddMemoryRegion(vhost_user::Error),
     SetShmRegionsNotSupported,
+    #[cfg(feature = "virtio-net")]
     NetQueuePair(::net_util::NetQueuePairError),
     ApplySeccompFilter(seccompiler::Error),
     QueueAddUsed(virtio_queue::Error),

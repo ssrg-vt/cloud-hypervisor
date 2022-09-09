@@ -40,7 +40,9 @@ use vm_memory::{
     Address, ByteValued, Bytes, GuestAddress, GuestMemoryAtomic, GuestMemoryError,
     GuestMemoryLoadGuard, GuestMemoryRegion,
 };
+#[cfg(feature = "migration")]
 use vm_migration::protocol::MemoryRangeTable;
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -440,6 +442,7 @@ impl BlocksState {
         &self.bitmap
     }
 
+    #[cfg(feature = "migration")]
     pub fn memory_ranges(&self, start_addr: u64, plugged: bool) -> MemoryRangeTable {
         let mut bitmap: Vec<u64> = Vec::new();
         let mut i = 0;
@@ -794,6 +797,7 @@ pub struct MemState {
     pub blocks_state: BlocksState,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for MemState {}
 
 pub struct Mem {
@@ -1024,7 +1028,9 @@ impl VirtioDevice for Mem {
             dma_mapping_handlers: Arc::clone(&self.dma_mapping_handlers),
         };
 
+        #[cfg(feature = "migration")]
         let unplugged_memory_ranges = self.blocks_state.lock().unwrap().memory_ranges(0, false);
+        #[cfg(feature = "migration")]
         for range in unplugged_memory_ranges.regions() {
             handler
                 .discard_memory_range(range.gpa, range.length)
@@ -1071,6 +1077,7 @@ impl VirtioDevice for Mem {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Mem {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -1081,6 +1088,7 @@ impl Pausable for Mem {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Mem {
     fn id(&self) -> String {
         self.id.clone()
@@ -1095,5 +1103,7 @@ impl Snapshottable for Mem {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Mem {}
+#[cfg(feature = "migration")]
 impl Migratable for Mem {}

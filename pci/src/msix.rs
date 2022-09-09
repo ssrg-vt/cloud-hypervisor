@@ -15,6 +15,7 @@ use vm_device::interrupt::{
     InterruptIndex, InterruptSourceConfig, InterruptSourceGroup, MsiIrqSourceConfig,
 };
 use vm_memory::ByteValued;
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable, VersionMapped};
 
 const MAX_MSIX_VECTORS_PER_DEVICE: u16 = 2048;
@@ -68,6 +69,7 @@ struct MsixConfigState {
     enabled: bool,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for MsixConfigState {}
 
 pub struct MsixConfig {
@@ -416,8 +418,10 @@ impl MsixConfig {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for MsixConfig {}
 
+#[cfg(feature = "migration")]
 impl Snapshottable for MsixConfig {
     fn id(&self) -> String {
         String::from("msix_config")

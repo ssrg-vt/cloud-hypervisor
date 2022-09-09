@@ -32,6 +32,7 @@ thiserror = "1.0.30"
 vmm = { path = "vmm" }
 vmm-sys-util = "0.9.0"
 vm-memory = "0.7.0"
+net_util = { path = "net_util", optional = true }
 
 [build-dependencies]
 clap = { version = "3.1.12", features = ["cargo"] }
@@ -45,7 +46,6 @@ versionize_derive = { git = "https://github.com/cloud-hypervisor/versionize_deri
 [dev-dependencies]
 dirs = "4.0.0"
 lazy_static= "1.4.0"
-net_util = { path = "net_util" }
 serde_json = "1.0.79"
 test_infra = { path = "test_infra" }
 wait-timeout = "0.2.0"
@@ -61,9 +61,9 @@ gdb = ["vmm/gdb"]
 kvm = ["vmm/kvm"]
 mshv = ["vmm/mshv"]
 tdx = ["vmm/tdx"]
-virtio-net = ["vmm/virtio-net"]
-#virtio-block = ["vmm/virtio-block"]
-#virtio-pmem = ["vmm/virtio-pmem"]
+virtio-net = ["vmm/virtio-net", "dep:net_util"]
+virtio-block = ["vmm/virtio-block"]
+virtio-pmem = ["vmm/virtio-pmem"]
 
 [workspace]
 members = [
@@ -75,7 +75,7 @@ members = [
     "event_monitor",
     "hypervisor",
     "net_gen",
-    "net_util",
+#    "net_util",
     "option_parser",
     "pci",
     "performance-metrics",
@@ -84,8 +84,8 @@ members = [
     "test_infra",
 #    "vfio_user",
 #    "vhdx",
-    "vhost_user_block",
-    "vhost_user_net",
+#    "vhost_user_block",
+#    "vhost_user_net",
     "virtio-devices",
     "vmm",
     "vm-allocator",

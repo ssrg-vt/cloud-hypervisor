@@ -14,6 +14,7 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use virtio_queue::Queue;
 use vm_memory::{GuestAddress, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable, VersionMapped};
 use vm_virtio::AccessPlatform;
 
@@ -28,6 +29,7 @@ pub struct VirtioPciCommonConfigState {
     pub msix_queues: Vec<u16>,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for VirtioPciCommonConfigState {}
 
 /// Contains the data for reading and writing the common configuration structure of a virtio PCI
@@ -343,8 +345,10 @@ impl VirtioPciCommonConfig {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for VirtioPciCommonConfig {}
 
+#[cfg(feature = "migration")]
 impl Snapshottable for VirtioPciCommonConfig {
     fn id(&self) -> String {
         String::from("virtio_pci_common_config")

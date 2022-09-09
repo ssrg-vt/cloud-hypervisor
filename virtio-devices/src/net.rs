@@ -37,7 +37,9 @@ use virtio_bindings::bindings::virtio_net::*;
 use virtio_bindings::bindings::virtio_ring::VIRTIO_RING_F_EVENT_IDX;
 use virtio_queue::Queue;
 use vm_memory::{ByteValued, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
@@ -399,6 +401,7 @@ pub struct NetState {
     pub queue_size: Vec<u16>,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for NetState {}
 
 impl Net {
@@ -751,6 +754,7 @@ impl VirtioDevice for Net {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Net {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -766,6 +770,7 @@ impl Pausable for Net {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Net {
     fn id(&self) -> String {
         self.id.clone()
@@ -780,5 +785,7 @@ impl Snapshottable for Net {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Net {}
+#[cfg(feature = "migration")]
 impl Migratable for Net {}

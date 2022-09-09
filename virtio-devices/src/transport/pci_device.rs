@@ -37,6 +37,7 @@ use vm_device::interrupt::{
 };
 use vm_device::{BusDevice, Resource};
 use vm_memory::{Address, ByteValued, GuestAddress, GuestMemoryAtomic, Le32};
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -285,6 +286,7 @@ struct VirtioPciDeviceState {
     interrupt_status: usize,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for VirtioPciDeviceState {}
 
 pub struct VirtioPciDevice {
@@ -1106,6 +1108,7 @@ impl BusDevice for VirtioPciDevice {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for VirtioPciDevice {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         Ok(())
@@ -1116,6 +1119,7 @@ impl Pausable for VirtioPciDevice {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for VirtioPciDevice {
     fn id(&self) -> String {
         self.id.clone()
@@ -1191,5 +1195,7 @@ impl Snapshottable for VirtioPciDevice {
         )))
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for VirtioPciDevice {}
+#[cfg(feature = "migration")]
 impl Migratable for VirtioPciDevice {}

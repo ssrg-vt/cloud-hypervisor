@@ -37,17 +37,22 @@ use crate::device_tree::DeviceTree;
 #[cfg(feature = "gdb")]
 use crate::gdb::{Debuggable, DebuggableError, GdbRequestPayload, GdbResponsePayload};
 use crate::memory_manager::{
-    Error as MemoryManagerError, MemoryManager, MemoryManagerSnapshotData,
+    Error as MemoryManagerError, MemoryManager,
 };
+#[cfg(feature = "migration")]
+use crate::memory_manager::MemoryManagerSnapshotData;
+#[cfg(feature = "migration")]
 use crate::migration::{get_vm_snapshot, url_to_path, SNAPSHOT_CONFIG_FILE, SNAPSHOT_STATE_FILE};
 use crate::multiboot::{Error as MultibootError, Multiboot};
 use crate::seccomp_filters::{get_seccomp_filter, Thread};
 use crate::GuestMemoryMmap;
 #[cfg(feature = "virtio")]
 use crate::PciDeviceInfo;
+#[cfg(feature = "migration")]
 use crate::{
     CPU_MANAGER_SNAPSHOT_ID, DEVICE_MANAGER_SNAPSHOT_ID, MEMORY_MANAGER_SNAPSHOT_ID,
 };
+#[cfg(any(feature = "migration", target_arch = "aarch64"))]
 use anyhow::anyhow;
 use arch::get_host_cpu_phys_bits;
 #[cfg(target_arch = "x86_64")]
@@ -80,13 +85,19 @@ use std::collections::HashMap;
 use std::convert::TryInto;
 #[cfg(target_arch = "x86_64")]
 use std::fmt;
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::File;
+use std::io;
+#[cfg(feature = "migration")]
+use {
+    std::io::{Read, Write},
+    std::fs::OpenOptions,
+};
 use std::io::{Seek, SeekFrom};
 #[cfg(feature = "tdx")]
 use std::mem;
 use std::num::Wrapping;
 use std::ops::Deref;
+#[cfg(feature = "migration")]
 use std::os::unix::net::UnixStream;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, RwLock};
@@ -100,13 +111,16 @@ use vm_memory::Address;
 #[cfg(feature = "tdx")]
 use vm_memory::{ByteValued, GuestMemory, GuestMemoryRegion};
 use vm_memory::{Bytes, GuestAddress, GuestAddressSpace, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::protocol::{Request, Response, Status};
+#[cfg(feature = "migration")]
 use vm_migration::{
     protocol::MemoryRangeTable, Migratable, MigratableError, Pausable, Snapshot,
     SnapshotDataSection, Snapshottable, Transportable,
 };
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::unblock_signal;
+#[cfg(feature = "migration")]
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 use vmm_sys_util::terminal::Terminal;
 
@@ -188,36 +202,46 @@ pub enum Error {
     #[error("Error from CPU manager: {0}")]
     CpuManager(#[source] cpu::Error),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot pause devices: {0}")]
     PauseDevices(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot resume devices: {0}")]
     ResumeDevices(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot pause CPUs: {0}")]
     PauseCpus(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot resume cpus: {0}")]
     ResumeCpus(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot pause VM: {0}")]
     Pause(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot resume VM: {0}")]
     Resume(#[source] MigratableError),
 
     #[error("Memory manager error: {0:?}")]
     MemoryManager(MemoryManagerError),
 
+    #[cfg(feature = "migration")]
     #[error("Eventfd write error: {0}")]
     EventfdError(#[source] std::io::Error),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot snapshot VM: {0}")]
     Snapshot(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot restore VM: {0}")]
     Restore(#[source] MigratableError),
 
+    #[cfg(feature = "migration")]
     #[error("Cannot send VM snapshot: {0}")]
     SnapshotSend(#[source] MigratableError),
 
@@ -553,12 +577,14 @@ pub struct Vm {
     #[cfg_attr(not(feature = "kvm"), allow(dead_code))]
     // The hypervisor abstracted virtual machine.
     vm: Arc<dyn hypervisor::Vm>,
+    #[cfg(feature = "migration")]
     #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
     saved_clock: Option<hypervisor::ClockData>,
 
     numa_nodes: NumaNodes,
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
+    #[cfg(feature = "migration")]
     #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
     hypervisor: Arc<dyn hypervisor::Hypervisor>,
     stop_on_boot: bool,
@@ -693,12 +719,14 @@ impl Vm {
             cpu_manager,
             memory_manager,
             vm,
+            #[cfg(feature = "migration")]
             #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
             saved_clock: None,
 
             numa_nodes,
             seccomp_action: seccomp_action.clone(),
             exit_evt,
+            #[cfg(feature = "migration")]
             #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
             hypervisor,
             stop_on_boot,
@@ -835,6 +863,7 @@ impl Vm {
             phys_bits,
             #[cfg(feature = "tdx")]
             tdx_enabled,
+            #[cfg(feature = "migration")]
             None,
             None,
             #[cfg(target_arch = "x86_64")]
@@ -877,6 +906,7 @@ impl Vm {
         Ok(new_vm)
     }
 
+    #[cfg(feature = "migration")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_from_snapshot(
         snapshot: &Snapshot,
@@ -943,6 +973,7 @@ impl Vm {
         )
     }
 
+    #[cfg(feature = "migration")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_from_migration(
         config: Arc<Mutex<VmConfig>>,
@@ -1345,6 +1376,7 @@ impl Vm {
         }
 
         // Wake up the DeviceManager threads so they will get terminated cleanly
+        #[cfg(feature = "migration")]
         self.device_manager
             .lock()
             .unwrap()
@@ -1564,11 +1596,13 @@ impl Vm {
             user_devices.retain(|dev| dev.id.as_ref() != Some(&id));
         }
 
+        #[cfg(feature = "virtio-block")]
         // Remove if disk device
         if let Some(disks) = config.disks.as_mut() {
             disks.retain(|dev| dev.id.as_ref() != Some(&id));
         }
 
+        #[cfg(feature = "virtio-net")]
         // Remove if net device
         if let Some(net) = config.net.as_mut() {
             net.retain(|dev| dev.id.as_ref() != Some(&id));
@@ -2158,6 +2192,7 @@ impl Vm {
         info!("Booting VM");
         event!("vm", "booting");
         let current_state = self.get_state()?;
+        #[cfg(feature = "migration")]
         if current_state == VmState::Paused {
             return self.resume().map_err(Error::Resume);
         }
@@ -2283,6 +2318,7 @@ impl Vm {
     }
 
     /// Load saved clock from snapshot
+    #[cfg(feature = "migration")]
     #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
     pub fn load_clock_from_snapshot(
         &mut self,
@@ -2417,6 +2453,7 @@ impl Vm {
         self.device_manager.lock().unwrap().balloon_size()
     }
 
+    #[cfg(feature = "migration")]
     pub fn receive_memory_regions<F>(
         &mut self,
         ranges: &MemoryRangeTable,
@@ -2459,6 +2496,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     pub fn send_memory_fds(
         &mut self,
         socket: &mut UnixStream,
@@ -2495,6 +2533,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     pub fn send_memory_regions<F>(
         &mut self,
         ranges: &MemoryRangeTable,
@@ -2537,6 +2576,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     pub fn memory_range_table(&self) -> std::result::Result<MemoryRangeTable, MigratableError> {
         self.memory_manager
             .lock()
@@ -2575,6 +2615,7 @@ impl Vm {
             .map_err(Error::PowerButton)
     }
 
+    #[cfg(feature = "migration")]
     pub fn memory_manager_data(&self) -> MemoryManagerSnapshotData {
         self.memory_manager.lock().unwrap().snapshot_data()
     }
@@ -2624,6 +2665,7 @@ impl Vm {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Vm {
     fn pause(&mut self) -> std::result::Result<(), MigratableError> {
         event!("vm", "pausing");
@@ -2707,6 +2749,7 @@ pub struct VmSnapshot {
 }
 
 pub const VM_SNAPSHOT_ID: &str = "vm";
+#[cfg(feature = "migration")]
 impl Snapshottable for Vm {
     fn id(&self) -> String {
         VM_SNAPSHOT_ID.to_string()
@@ -2869,6 +2912,7 @@ impl Snapshottable for Vm {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for Vm {
     fn send(
         &self,
@@ -2929,6 +2973,7 @@ impl Transportable for Vm {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Migratable for Vm {
     fn start_dirty_log(&mut self) -> std::result::Result<(), MigratableError> {
         self.memory_manager.lock().unwrap().start_dirty_log()?;

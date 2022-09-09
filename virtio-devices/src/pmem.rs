@@ -32,7 +32,9 @@ use vm_memory::{
     Address, ByteValued, Bytes, GuestAddress, GuestMemoryAtomic, GuestMemoryError,
     GuestMemoryLoadGuard,
 };
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
@@ -286,6 +288,7 @@ pub struct PmemState {
     config: VirtioPmemConfig,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for PmemState {}
 
 impl Pmem {
@@ -439,6 +442,7 @@ impl VirtioDevice for Pmem {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Pmem {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -449,6 +453,7 @@ impl Pausable for Pmem {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Pmem {
     fn id(&self) -> String {
         self.id.clone()
@@ -464,5 +469,7 @@ impl Snapshottable for Pmem {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for Pmem {}
+#[cfg(feature = "migration")]
 impl Migratable for Pmem {}

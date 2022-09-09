@@ -13,7 +13,10 @@ gdb = ["kvm"]
 kvm = ["hypervisor/kvm", "vfio-ioctls/kvm", "vm-device/kvm", "pci/kvm"]
 mshv = ["hypervisor/mshv", "virtio-devices/mshv", "vfio-ioctls/mshv", "vm-device/mshv", "pci/mshv"]
 tdx = ["arch/tdx", "hypervisor/tdx"]
-virtio-net = ["virtio-devices/virtio-net"]
+virtio = ["virtio-devices/virtio"]
+virtio-net = ["virtio", "virtio-devices/virtio-net", "dep:net_util"]
+virtio-block = ["virtio-devices/virtio-block", "dep:block_util"]
+virtio-pmem = ["virtio-devices/virtio-pmem"]
 
 [dependencies]
 acpi_tables = { path = "../acpi_tables" }
@@ -21,7 +24,7 @@ anyhow = "1.0.57"
 arc-swap = "1.5.0"
 arch = { path = "../arch" }
 bitflags = "1.3.2"
-block_util = { path = "../block_util" }
+block_util = { path = "../block_util", optional = true }
 byteorder = "1.4.3"
 clap = "3.1.12"
 devices = { path = "../devices" }
@@ -35,10 +38,10 @@ libc = "0.2.124"
 linux-loader = { version = "0.4.0", features = ["elf", "bzimage", "pe"] }
 log = "0.4.16"
 micro_http = { git = "https://github.com/firecracker-microvm/micro-http", branch = "main" }
-net_util = { path = "../net_util" }
+net_util = { path = "../net_util", optional = true }
 option_parser = { path = "../option_parser" }
 pci = { path = "../pci" }
-qcow = { path = "../qcow" }
+#qcow = { path = "../qcow" }
 remain = "0.2.2"
 seccompiler = "0.2.0"
 serde = { version = "1.0.136", features = ["rc"] }
@@ -51,12 +54,12 @@ versionize = "0.1.6"
 versionize_derive = "0.1.4"
 vfio-ioctls = { git = "https://github.com/rust-vmm/vfio", branch = "main", default-features = false }
 #vfio_user = { path = "../vfio_user" }
-vhdx = { path = "../vhdx" }
+#vhdx = { path = "../vhdx" }
 virtio-devices = { path = "../virtio-devices" }
 virtio-queue = "0.2.0"
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { version = "0.7.0", features = ["backend-mmap", "backend-atomic", "backend-bitmap"] }
-vm-migration = { path = "../vm-migration" }
+#vm-migration = { path = "../vm-migration" }
 vm-virtio = { path = "../vm-virtio" }
 vmm-sys-util = { version = "0.9.0", features = ["with-serde"] }

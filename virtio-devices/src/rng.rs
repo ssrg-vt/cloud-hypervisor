@@ -23,7 +23,9 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use virtio_queue::Queue;
 use vm_memory::{Bytes, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
@@ -142,6 +144,7 @@ pub struct RngState {
     pub acked_features: u64,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for RngState {}
 
 impl Rng {
@@ -275,6 +278,7 @@ impl VirtioDevice for Rng {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Rng {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -285,6 +289,7 @@ impl Pausable for Rng {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Rng {
     fn id(&self) -> String {
         self.id.clone()
@@ -300,5 +305,7 @@ impl Snapshottable for Rng {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for Rng {}
+#[cfg(feature = "migration")]
 impl Migratable for Rng {}

@@ -7,22 +7,24 @@ edition = "2021"
 [features]
 default = []
 mshv = []
-virtio-net = []
-virtio-block = []
+virtio = []
+virtio-net = ["virtio", "dep:net_util", "dep:net_gen"]
+virtio-block = ["dep:block_util"]
 virtio-pmem = []
+migration = ["dep:vm-migration"]
 
 [dependencies]
 anyhow = "1.0.57"
 arc-swap = "1.5.0"
-block_util = { path = "../block_util" }
+block_util = { path = "../block_util", optional=true }
 byteorder = "1.4.3"
 epoll = "4.3.1"
 event_monitor = { path = "../event_monitor" }
 io-uring = "0.5.2"
 libc = "0.2.124"
 log = "0.4.16"
-net_gen = { path = "../net_gen" }
-net_util = { path = "../net_util" }
+net_gen = { path = "../net_gen", optional = true }
+net_util = { path = "../net_util", optional = true }
 pci = { path = "../pci" }
 rate_limiter = { path = "../rate_limiter" }
 seccompiler = "0.2.0"
@@ -32,12 +34,12 @@ serde_json = "1.0.79"
 thiserror = "1.0.30"
 versionize = "0.1.6"
 versionize_derive = "0.1.4"
-vhost = { version = "0.4.0", features = ["vhost-user-master", "vhost-user-slave", "vhost-kern", "vhost-vdpa"] }
+#vhost = { version = "0.4.0", features = ["vhost-user-master", "vhost-user-slave", "vhost-kern", "vhost-vdpa"] }
 virtio-bindings = { version = "0.1.0", features = ["virtio-v5_0_0"] }
 virtio-queue = "0.2.0"
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { version = "0.7.0", features = ["backend-mmap", "backend-atomic", "backend-bitmap"] }
-vm-migration = { path = "../vm-migration" }
+vm-migration = { path = "../vm-migration", optional=true }
 vm-virtio = { path = "../vm-virtio" }
 vmm-sys-util = "0.9.0"

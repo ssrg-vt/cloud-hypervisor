@@ -13,6 +13,7 @@ use versionize_derive::Versionize;
 use vm_device::interrupt::{
     InterruptIndex, InterruptSourceConfig, InterruptSourceGroup, MsiIrqSourceConfig,
 };
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable, VersionMapped};
 
 // MSI control masks
@@ -176,6 +177,7 @@ struct MsiConfigState {
     cap: MsiCap,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for MsiConfigState {}
 
 pub struct MsiConfig {
@@ -277,8 +279,10 @@ impl MsiConfig {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for MsiConfig {}
 
+#[cfg(feature = "migration")]
 impl Snapshottable for MsiConfig {
     fn id(&self) -> String {
         String::from("msi_config")

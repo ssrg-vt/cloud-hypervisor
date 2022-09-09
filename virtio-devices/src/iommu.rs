@@ -29,7 +29,9 @@ use vm_memory::{
     Address, ByteValued, Bytes, GuestAddress, GuestMemoryAtomic, GuestMemoryError,
     GuestMemoryLoadGuard,
 };
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
@@ -769,6 +771,7 @@ struct IommuState {
     mappings: Vec<(u32, Vec<(u64, Mapping)>)>,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for IommuState {}
 
 impl Iommu {
@@ -933,6 +936,7 @@ impl VirtioDevice for Iommu {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Iommu {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -943,6 +947,7 @@ impl Pausable for Iommu {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Iommu {
     fn id(&self) -> String {
         self.id.clone()
@@ -957,5 +962,7 @@ impl Snapshottable for Iommu {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Iommu {}
+#[cfg(feature = "migration")]
 impl Migratable for Iommu {}

@@ -5,10 +5,14 @@
 #[cfg(target_arch = "x86_64")]
 use crate::config::SgxEpcConfig;
 use crate::config::{HotplugMethod, MemoryConfig, MemoryZoneConfig};
-use crate::migration::url_to_path;
-use crate::MEMORY_MANAGER_SNAPSHOT_ID;
+#[cfg(feature = "migration")]
+use {
+    crate::migration::url_to_path,
+    crate::MEMORY_MANAGER_SNAPSHOT_ID,
+};
 use crate::{GuestMemoryMmap, GuestRegionMmap};
 use acpi_tables::{aml, aml::Aml};
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 #[cfg(target_arch = "x86_64")]
 use arch::x86_64::{SgxEpcRegion, SgxEpcSection};
@@ -25,6 +29,7 @@ use std::io;
 use std::ops::Deref;
 use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
 use std::path::PathBuf;
+#[cfg(feature = "migration")]
 use std::result;
 use std::sync::{Arc, Barrier, Mutex};
 use versionize::{VersionMap, Versionize, VersionizeResult};
@@ -36,10 +41,13 @@ use vm_allocator::{AddressAllocator, SystemAllocator};
 use vm_device::BusDevice;
 use vm_memory::bitmap::AtomicBitmap;
 use vm_memory::guest_memory::FileOffset;
+#[cfg(feature = "migration")]
+use vm_memory::mmap::Bytes;
 use vm_memory::{
-    mmap::MmapRegionError, Address, Bytes, Error as MmapError, GuestAddress, GuestAddressSpace,
+    mmap::MmapRegionError, Address, Error as MmapError, GuestAddress, GuestAddressSpace,
     GuestMemory, GuestMemoryAtomic, GuestMemoryError, GuestMemoryRegion, GuestUsize, MmapRegion,
 };
+#[cfg(feature = "migration")]
 use vm_migration::{
     protocol::MemoryRange, protocol::MemoryRangeTable, Migratable, MigratableError, Pausable,
     Snapshot, SnapshotDataSection, Snapshottable, Transportable, VersionMapped,
@@ -49,6 +57,7 @@ pub const MEMORY_MANAGER_ACPI_SIZE: usize = 0x18;
 
 const DEFAULT_MEMORY_ZONE: &str = "mem0";
 
+#[cfg(feature = "migration")]
 const SNAPSHOT_FILENAME: &str = "memory-ranges";
 
 #[cfg(target_arch = "x86_64")]
@@ -100,6 +109,7 @@ impl VirtioMemZone {
     pub fn blocks_state(&self) -> &Arc<Mutex<BlocksState>> {
         &self.blocks_state
     }
+    #[cfg(feature = "migration")]
     pub fn plugged_ranges(&self) -> MemoryRangeTable {
         self.blocks_state
             .lock()
@@ -165,6 +175,7 @@ pub struct MemoryManager {
     #[cfg(target_arch = "x86_64")]
     sgx_epc_region: Option<SgxEpcRegion>,
     user_provided_zones: bool,
+    #[cfg(feature = "migration")]
     snapshot_memory_ranges: MemoryRangeTable,
     memory_zones: MemoryZones,
     log_dirty: bool, // Enable dirty logging for created RAM regions
@@ -222,6 +233,7 @@ pub enum Error {
     VirtioMemResizeFail(virtio_devices::mem::Error),
 
     /// Cannot restore VM
+    #[cfg(feature = "migration")]
     Restore(MigratableError),
 
     /// Cannot restore VM because source URL is missing
@@ -525,6 +537,7 @@ impl MemoryManager {
         Ok((mem_regions, memory_zones))
     }
 
+    #[cfg(feature = "migration")]
     // Restore both GuestMemory regions along with MemoryZone zones.
     fn restore_memory_regions_and_zones(
         guest_ram_mappings: &[GuestRamMapping],
@@ -583,6 +596,7 @@ impl MemoryManager {
         Ok((memory_regions, memory_zones))
     }
 
+    #[cfg(feature = "migration")]
     fn fill_saved_regions(
         &mut self,
         file_path: PathBuf,
@@ -818,6 +832,7 @@ impl MemoryManager {
         Ok(())
     }
 
+    
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         vm: Arc<dyn hypervisor::Vm>,
@@ -825,6 +840,7 @@ impl MemoryManager {
         prefault: Option<bool>,
         phys_bits: u8,
         #[cfg(feature = "tdx")] tdx_enabled: bool,
+        #[cfg(feature = "migration")]
         restore_data: Option<&MemoryManagerSnapshotData>,
         existing_memory_files: Option<HashMap<u32, File>>,
         #[cfg(target_arch = "x86_64")] sgx_epc_config: Option<Vec<SgxEpcConfig>>,
@@ -843,6 +859,53 @@ impl MemoryManager {
         let (ram_size, zones, allow_mem_hotplug) =
             Self::validate_memory_config(config, user_provided_zones)?;
 
+        // TODO: Revise this code for determining data 
+        let restoring = false;
+        let data = (
+            GuestAddress(0u64), 
+            0u64, 
+            0u64, 
+            Vec::new(),
+            HashMap::new(), 
+            GuestMemoryMmap::new(), 
+            GuestMemoryMmap::new(), 
+            Vec::new(), 
+            0u32, 
+            0usize, 
+            0usize
+        );
+        #[cfg(feature = "migration")] 
+        {
+            data = match  restore_data {
+                Some(_) => {
+                    restoring = true;
+                    let (regions, memory_zones) = Self::restore_memory_regions_and_zones(
+                        &data.guest_ram_mappings,
+                        &zones,
+                        prefault,
+                        existing_memory_files.unwrap_or_default(),
+                    )?;
+                    let guest_memory =
+                        GuestMemoryMmap::from_arc_regions(regions).map_err(Error::GuestMemory)?;
+                    let boot_guest_memory = guest_memory.clone();
+                    (
+                        GuestAddress(data.start_of_device_area),
+                        data.boot_ram,
+                        data.current_ram,
+                        data.arch_mem_regions.clone(),
+                        memory_zones,
+                        guest_memory,
+                        boot_guest_memory,
+                        data.hotplug_slots.clone(),
+                        data.next_memory_slot,
+                        data.selected_slot,
+                        data.next_hotplug_slot,
+                    )
+                }
+                None => data 
+            }
+        }
+
         let (
             start_of_device_area,
             boot_ram,
@@ -855,29 +918,8 @@ impl MemoryManager {
             next_memory_slot,
             selected_slot,
             next_hotplug_slot,
-        ) = if let Some(data) = restore_data {
-            let (regions, memory_zones) = Self::restore_memory_regions_and_zones(
-                &data.guest_ram_mappings,
-                &zones,
-                prefault,
-                existing_memory_files.unwrap_or_default(),
-            )?;
-            let guest_memory =
-                GuestMemoryMmap::from_arc_regions(regions).map_err(Error::GuestMemory)?;
-            let boot_guest_memory = guest_memory.clone();
-            (
-                GuestAddress(data.start_of_device_area),
-                data.boot_ram,
-                data.current_ram,
-                data.arch_mem_regions.clone(),
-                memory_zones,
-                guest_memory,
-                boot_guest_memory,
-                data.hotplug_slots.clone(),
-                data.next_memory_slot,
-                data.selected_slot,
-                data.next_hotplug_slot,
-            )
+        ) = if restoring == true {
+            data
         } else {
             // Init guest memory
             let arch_mem_regions = arch::arch_memory_regions(ram_size);
@@ -1065,6 +1107,7 @@ impl MemoryManager {
             #[cfg(target_arch = "x86_64")]
             sgx_epc_region: None,
             user_provided_zones,
+            #[cfg(feature = "migration")]
             snapshot_memory_ranges: MemoryRangeTable::default(),
             memory_zones,
             guest_ram_mappings: Vec::new(),
@@ -1085,6 +1128,7 @@ impl MemoryManager {
         Ok(Arc::new(Mutex::new(memory_manager)))
     }
 
+    #[cfg(feature = "migration")]
     pub fn new_from_snapshot(
         snapshot: &Snapshot,
         vm: Arc<dyn hypervisor::Vm>,
@@ -1770,6 +1814,7 @@ impl MemoryManager {
         &self.memory_zones
     }
 
+    #[cfg(feature = "migration")]
     pub fn memory_range_table(
         &self,
         snapshot: bool,
@@ -1811,6 +1856,7 @@ impl MemoryManager {
         Ok(table)
     }
 
+    #[cfg(feature = "migration")]
     pub fn snapshot_data(&self) -> MemoryManagerSnapshotData {
         MemoryManagerSnapshotData {
             memory_ranges: self.snapshot_memory_ranges.clone(),
@@ -2187,8 +2233,10 @@ impl Aml for MemoryManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for MemoryManager {}
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Serialize, Deserialize, Versionize)]
 pub struct MemoryManagerSnapshotData {
     memory_ranges: MemoryRangeTable,
@@ -2203,8 +2251,10 @@ pub struct MemoryManagerSnapshotData {
     next_hotplug_slot: usize,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for MemoryManagerSnapshotData {}
 
+#[cfg(feature = "migration")]
 impl Snapshottable for MemoryManager {
     fn id(&self) -> String {
         MEMORY_MANAGER_SNAPSHOT_ID.to_string()
@@ -2234,6 +2284,7 @@ impl Snapshottable for MemoryManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for MemoryManager {
     fn send(
         &self,
@@ -2283,6 +2334,7 @@ impl Transportable for MemoryManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Migratable for MemoryManager {
     // Start the dirty log in the hypervisor (kvm/mshv).
     // Also, reset the dirty bitmap logged by the vmm.

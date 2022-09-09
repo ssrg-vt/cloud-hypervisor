@@ -22,6 +22,8 @@ use vm_device::interrupt::{
 };
 use vm_device::BusDevice;
 use vm_memory::GuestAddress;
+#[cfg(feature = "migration")]
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -145,6 +147,7 @@ pub struct IoapicState {
     used_entries: [bool; NUM_IOAPIC_PINS],
     apic_address: u64,
 }
+#[cfg(feature = "migration")]
 impl VersionMapped for IoapicState {}
 
 impl BusDevice for Ioapic {
@@ -417,6 +420,7 @@ impl InterruptController for Ioapic {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Ioapic {
     fn id(&self) -> String {
         self.id.clone()
@@ -438,6 +442,9 @@ impl Snapshottable for Ioapic {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Ioapic {}
+#[cfg(feature = "migration")]
 impl Transportable for Ioapic {}
+#[cfg(feature = "migration")]
 impl Migratable for Ioapic {}

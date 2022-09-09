@@ -26,7 +26,9 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use virtio_queue::Queue;
 use vm_memory::{ByteValued, Bytes, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
@@ -387,6 +389,7 @@ fn get_win_size(tty: &dyn AsRawFd) -> (u16, u16) {
     (ws.cols, ws.rows)
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for ConsoleState {}
 
 impl Console {
@@ -557,6 +560,7 @@ impl VirtioDevice for Console {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Console {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -567,6 +571,7 @@ impl Pausable for Console {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Console {
     fn id(&self) -> String {
         self.id.clone()
@@ -581,5 +586,7 @@ impl Snapshottable for Console {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Console {}
+#[cfg(feature = "migration")]
 impl Migratable for Console {}

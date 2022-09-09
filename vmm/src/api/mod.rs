@@ -59,6 +59,7 @@ use micro_http::Body;
 use std::io;
 use std::sync::mpsc::{channel, RecvError, SendError, Sender};
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "migration")]
 use vm_migration::MigratableError;
 use vmm_sys_util::eventfd::EventFd;
 
@@ -160,9 +161,11 @@ pub enum ApiError {
     VmAddVsock(VmError),
 
     /// Error starting migration receiever
+    #[cfg(feature = "migration")]
     VmReceiveMigration(MigratableError),
 
     /// Error starting migration sender
+    #[cfg(feature = "migration")]
     VmSendMigration(MigratableError),
 
     /// Error triggering power button

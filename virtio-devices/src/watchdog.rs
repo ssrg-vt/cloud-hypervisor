@@ -27,7 +27,9 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use virtio_queue::Queue;
 use vm_memory::{Bytes, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -177,6 +179,7 @@ pub struct WatchdogState {
     pub enabled: bool,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for WatchdogState {}
 
 impl Watchdog {
@@ -348,6 +351,7 @@ impl VirtioDevice for Watchdog {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Watchdog {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         info!("Watchdog paused - disabling timer");
@@ -371,6 +375,7 @@ impl Pausable for Watchdog {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Watchdog {
     fn id(&self) -> String {
         self.id.clone()
@@ -386,5 +391,7 @@ impl Snapshottable for Watchdog {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for Watchdog {}
+#[cfg(feature = "migration")]
 impl Migratable for Watchdog {}

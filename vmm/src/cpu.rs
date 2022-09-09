@@ -20,6 +20,7 @@ use crate::seccomp_filters::{get_seccomp_filter, Thread};
 #[cfg(target_arch = "x86_64")]
 use crate::vm::physical_bits;
 use crate::GuestMemoryMmap;
+#[cfg(feature = "migration")]
 use crate::CPU_MANAGER_SNAPSHOT_ID;
 use acpi_tables::{aml, aml::Aml, sdt::Sdt};
 use anyhow::anyhow;
@@ -34,7 +35,9 @@ use hypervisor::kvm::kvm_bindings;
 use hypervisor::x86_64::{SpecialRegisters, StandardRegisters};
 #[cfg(target_arch = "x86_64")]
 use hypervisor::CpuId;
-use hypervisor::{vm::VmmOps, CpuState, HypervisorCpuError, VmExit};
+#[cfg(feature = "migration")]
+use hypervisor::vm::CpuState;
+use hypervisor::{vm::VmmOps, HypervisorCpuError, VmExit};
 #[cfg(feature = "tdx")]
 use hypervisor::{TdxExitDetails, TdxExitStatus};
 use libc::{c_void, siginfo_t};
@@ -48,6 +51,7 @@ use thiserror::Error;
 use vm_device::BusDevice;
 use vm_memory::GuestAddress;
 use vm_memory::GuestMemoryAtomic;
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, SnapshotDataSection, Snapshottable,
     Transportable,
@@ -244,6 +248,7 @@ pub struct Vcpu {
     id: u8,
     #[cfg(target_arch = "aarch64")]
     mpidr: u64,
+    #[cfg(feature = "migration")]
     saved_state: Option<CpuState>,
 }
 
@@ -269,6 +274,7 @@ impl Vcpu {
             id,
             #[cfg(target_arch = "aarch64")]
             mpidr: 0,
+            #[cfg(feature = "migration")]
             saved_state: None,
         })
     }
@@ -352,7 +358,9 @@ impl Vcpu {
     }
 }
 
+#[cfg(feature = "migration")]
 const VCPU_SNAPSHOT_ID: &str = "vcpu";
+#[cfg(feature = "migration")]
 impl Pausable for Vcpu {
     fn pause(&mut self) -> std::result::Result<(), MigratableError> {
         self.saved_state =
@@ -373,6 +381,7 @@ impl Pausable for Vcpu {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Snapshottable for Vcpu {
     fn id(&self) -> String {
         VCPU_SNAPSHOT_ID.to_string()
@@ -712,12 +721,14 @@ impl CpuManager {
         &mut self,
         cpu_id: u8,
         entry_point: Option<EntryPoint>,
+        #[cfg(feature = "migration")]
         snapshot: Option<Snapshot>,
     ) -> Result<()> {
         info!("Creating vCPU: cpu_id = {}", cpu_id);
 
         let mut vcpu = Vcpu::new(cpu_id, &self.vm, Some(self.vmmops.clone()))?;
 
+        #[cfg(feature = "migration")]
         if let Some(snapshot) = snapshot {
             // AArch64 vCPUs should be initialized after created.
             #[cfg(target_arch = "aarch64")]
@@ -739,6 +750,20 @@ impl CpuManager {
                 .expect("Failed to configure vCPU");
         }
 
+        #[cfg(not(feature = "migration"))]
+        {
+            vcpu.configure(
+                entry_point,
+                &self.vm_memory,
+                self.cpuid.clone(),
+                self.config.kvm_hyperv,
+            )
+            .expect("Failed to configure vCPU");
+        }
+            #[cfg(target_arch = "aarch64")]
+            vcpu.configure(&self.vm, entry_point)
+                .expect("Failed to configure vCPU");
+ 
         // Adding vCPU to the CpuManager's vCPU list.
         let vcpu = Arc::new(Mutex::new(vcpu));
         self.vcpus.push(vcpu);
@@ -762,7 +787,9 @@ impl CpuManager {
 
         // Only create vCPUs in excess of all the allocated vCPUs.
         for cpu_id in self.vcpus.len() as u8..desired_vcpus {
-            self.create_vcpu(cpu_id, entry_point, None)?;
+            self.create_vcpu(cpu_id, entry_point, 
+                #[cfg(feature = "migration")]
+                None)?;
         }
 
         Ok(())
@@ -1841,6 +1868,7 @@ impl Aml for CpuManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for CpuManager {
     fn pause(&mut self) -> std::result::Result<(), MigratableError> {
         // Tell the vCPUs to pause themselves next time they exit
@@ -1889,6 +1917,7 @@ impl Pausable for CpuManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for CpuManager {
     fn id(&self) -> String {
         CPU_MANAGER_SNAPSHOT_ID.to_string()
@@ -1917,7 +1946,9 @@ impl Snapshottable for CpuManager {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Transportable for CpuManager {}
+#[cfg(feature = "migration")]
 impl Migratable for CpuManager {}
 
 #[cfg(feature = "gdb")]

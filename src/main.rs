@@ -225,54 +225,6 @@ fn create_app<'a>(
                 .group("vm-config"),
         )
         .arg(
-            Arg::new("disk")
-                .long("disk")
-                .help(config::DiskConfig::SYNTAX)
-                .takes_value(true)
-                .min_values(1)
-                .group("vm-config"),
-        )
-        .arg(
-            Arg::new("net")
-                .long("net")
-                .help(config::NetConfig::SYNTAX)
-                .takes_value(true)
-                .min_values(1)
-                .group("vm-config"),
-        )
-        .arg(
-            Arg::new("rng")
-                .long("rng")
-                .help(
-                    "Random number generator parameters \"src=<entropy_source_path>,iommu=on|off\"",
-                )
-                .default_value(default_rng)
-                .group("vm-config"),
-        )
-        .arg(
-            Arg::new("balloon")
-                .long("balloon")
-                .help(config::BalloonConfig::SYNTAX)
-                .takes_value(true)
-                .group("vm-config"),
-        )
-        .arg(
-            Arg::new("fs")
-                .long("fs")
-                .help(config::FsConfig::SYNTAX)
-                .takes_value(true)
-                .min_values(1)
-                .group("vm-config"),
-        )
-        .arg(
-            Arg::new("pmem")
-                .long("pmem")
-                .help(config::PmemConfig::SYNTAX)
-                .takes_value(true)
-                .min_values(1)
-                .group("vm-config"),
-        )
-        .arg(
             Arg::new("serial")
                 .long("serial")
                 .help("Control serial port: off|null|pty|tty|file=/path/to/a/file")
@@ -391,6 +343,66 @@ fn create_app<'a>(
             .min_values(1)
             .group("vm-config"),
     );
+ 
+    #[cfg(feature = "virtio-block")]
+    let app = app.arg(
+            Arg::new("disk")
+                .long("disk")
+                .help(config::DiskConfig::SYNTAX)
+                .takes_value(true)
+                .min_values(1)
+                .group("vm-config"),
+    );
+  
+    #[cfg(feature = "virtio-net")]
+    let app = app.arg(
+            Arg::new("net")
+                .long("net")
+                .help(config::NetConfig::SYNTAX)
+                .takes_value(true)
+                .min_values(1)
+                .group("vm-config"),
+        );
+   
+    #[cfg(feature = "virtio-rng")]
+    let app = app.arg(
+            Arg::new("rng")
+                .long("rng")
+                .help(
+                    "Random number generator parameters \"src=<entropy_source_path>,iommu=on|off\"",
+                )
+                .default_value(default_rng)
+                .group("vm-config"),
+        );
+    
+    #[cfg(feature = "virtio-ballon")]
+    let app = app.arg(
+            Arg::new("balloon")
+                .long("balloon")
+                .help(config::BalloonConfig::SYNTAX)
+                .takes_value(true)
+                .group("vm-config"),
+        );
+     
+    #[cfg(feature = "virtio-fs")]
+    let app = app.arg(
+            Arg::new("fs")
+                .long("fs")
+                .help(config::FsConfig::SYNTAX)
+                .takes_value(true)
+                .min_values(1)
+                .group("vm-config"),
+        );
+      
+    #[cfg(feature = "virtio-pmem")]
+    let app = app.arg(
+            Arg::new("pmem")
+                .long("pmem")
+                .help(config::PmemConfig::SYNTAX)
+                .takes_value(true)
+                .min_values(1)
+                .group("vm-config"),
+        );
 
     #[cfg(feature = "gdb")]
     let app = app.arg(

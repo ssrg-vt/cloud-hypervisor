@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use versionize::{VersionMap, Versionize, VersionizeError, VersionizeResult};
 use versionize_derive::Versionize;
 use vm_device::PciBarType;
+#[cfg(feature = "migration")]
 use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable, VersionMapped};
 
 // The number of 32bit registers in the config space, 4096 bytes.
@@ -302,6 +303,7 @@ struct PciConfigurationState {
     msix_cap_reg_idx: Option<usize>,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for PciConfigurationState {}
 
 /// Contains the configuration space of a PCI node.
@@ -930,8 +932,10 @@ impl PciConfiguration {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for PciConfiguration {}
 
+#[cfg(feature = "migration")]
 impl Snapshottable for PciConfiguration {
     fn id(&self) -> String {
         String::from("pci_configuration")

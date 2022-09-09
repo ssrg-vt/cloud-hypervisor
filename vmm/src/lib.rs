@@ -95,6 +95,7 @@ pub mod device_tree;
 mod gdb;
 pub mod interrupt;
 pub mod memory_manager;
+#[cfg(feature = "migration")]
 pub mod migration;
 mod multiboot;
 mod pci_segment;
@@ -1951,8 +1952,11 @@ impl Vmm {
     }
 }
 
+#[cfg(feature = "migration")] 
 const CPU_MANAGER_SNAPSHOT_ID: &str = "cpu-manager";
+#[cfg(feature = "migration")] 
 const MEMORY_MANAGER_SNAPSHOT_ID: &str = "memory-manager";
+#[cfg(feature = "migration")] 
 const DEVICE_MANAGER_SNAPSHOT_ID: &str = "device-manager";
 
 #[cfg(test)]

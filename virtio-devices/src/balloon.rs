@@ -35,6 +35,7 @@ use vm_memory::{
     Address, ByteValued, Bytes, GuestAddress, GuestMemory, GuestMemoryAtomic, GuestMemoryError,
     GuestMemoryRegion,
 };
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -416,6 +417,7 @@ pub struct BalloonState {
     pub config: VirtioBalloonConfig,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for BalloonState {}
 
 // Virtio device for exposing entropy to the guest OS through virtio.
@@ -601,6 +603,7 @@ impl VirtioDevice for Balloon {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Balloon {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -611,6 +614,7 @@ impl Pausable for Balloon {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Balloon {
     fn id(&self) -> String {
         self.id.clone()
@@ -625,5 +629,7 @@ impl Snapshottable for Balloon {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Balloon {}
+#[cfg(feature = "migration")]
 impl Migratable for Balloon {}

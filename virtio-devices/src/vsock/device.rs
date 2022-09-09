@@ -49,6 +49,7 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use virtio_queue::Queue;
 use vm_memory::GuestMemoryAtomic;
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -327,6 +328,7 @@ pub struct VsockState {
     pub acked_features: u64,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for VsockState {}
 
 impl<B> Vsock<B>
@@ -487,6 +489,7 @@ where
     }
 }
 
+#[cfg(feature = "migration")]
 impl<B> Pausable for Vsock<B>
 where
     B: VsockBackend + Sync + 'static,
@@ -500,6 +503,7 @@ where
     }
 }
 
+#[cfg(feature = "migration")]
 impl<B> Snapshottable for Vsock<B>
 where
     B: VsockBackend + Sync + 'static,
@@ -517,7 +521,9 @@ where
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl<B> Transportable for Vsock<B> where B: VsockBackend + Sync + 'static {}
+#[cfg(feature = "migration")]
 impl<B> Migratable for Vsock<B> where B: VsockBackend + Sync + 'static {}
 
 #[cfg(test)]

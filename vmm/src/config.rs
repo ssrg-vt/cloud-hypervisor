@@ -4,6 +4,7 @@
 //
 
 use clap::ArgMatches;
+#[cfg(feature = "virtio-net")]
 use net_util::MacAddr;
 use option_parser::{
     ByteSized, IntegerList, OptionParser, OptionParserError, StringList, Toggle, Tuple,
@@ -11,11 +12,13 @@ use option_parser::{
 use std::collections::HashMap;
 use std::convert::From;
 use std::fmt;
+#[cfg(feature = "virtio-net")]
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::result;
 use std::str::FromStr;
 use thiserror::Error;
+#[cfg(any(feature = "virtio-net", feature = "virtio-block"))]
 use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
 
 pub const DEFAULT_VCPUS: u8 = 1;
@@ -27,7 +30,9 @@ pub const DEFAULT_MEMORY_MB: u64 = 512;
 pub const DEFAULT_MAX_PHYS_BITS: u8 = 46;
 
 pub const DEFAULT_RNG_SOURCE: &str = "/dev/urandom";
+#[cfg(feature = "virtio-net")]
 pub const DEFAULT_NUM_QUEUES_VUNET: usize = 2;
+#[cfg(feature = "virtio-net")]
 pub const DEFAULT_QUEUE_SIZE_VUNET: u16 = 256;
 pub const DEFAULT_NUM_QUEUES_VUBLK: usize = 1;
 pub const DEFAULT_QUEUE_SIZE_VUBLK: u16 = 128;
@@ -62,12 +67,15 @@ pub enum Error {
     ParseMemoryZone(OptionParserError),
     /// Missing 'id' from memory zone
     ParseMemoryZoneIdMissing,
+    #[cfg(feature = "virtio-disk")]
     /// Error parsing disk options
     ParseDisk(OptionParserError),
+    #[cfg(feature = "virtio-net")]
     /// Error parsing network options
     ParseNetwork(OptionParserError),
     /// Error parsing RNG options
     ParseRng(OptionParserError),
+    #[cfg(feature = "virtio-balloon")]
     /// Error parsing balloon options
     ParseBalloon(OptionParserError),
     /// Error parsing filesystem parameters
@@ -124,6 +132,7 @@ pub enum ValidationError {
     ConsoleFileMissing,
     /// Max is less than boot
     CpusMaxLowerThanBoot,
+    #[cfg(feature = "virtio-disk")]
     /// Both socket and path specified
     DiskSocketAndPath,
     /// Using vhost user requires shared memory
@@ -141,10 +150,13 @@ pub enum ValidationError {
     #[cfg(target_arch = "aarch64")]
     /// Dies per package must be 1
     CpuTopologyDiesPerPackage,
+    #[cfg(feature = "virtio-net")]
     /// Virtio needs a min of 2 queues
     VnetQueueLowerThan2,
+    #[cfg(feature = "virtio-net")]
     /// The input queue number for virtio_net must match the number of input fds
     VnetQueueFdMismatch,
+    #[cfg(feature = "virtio-net")]
     /// Using reserved fd
     VnetReservedFd,
     /// Hugepages not turned on
@@ -164,6 +176,7 @@ pub enum ValidationError {
     InvalidNumPciSegments(u16),
     /// Invalid PCI segment id
     InvalidPciSegment(u16),
+    #[cfg(feature = "virtio-balloon")]
     /// Balloon too big
     BalloonLargerThanRam(u64, u64),
     /// On a IOMMU segment but not behind IOMMU
@@ -182,6 +195,7 @@ impl fmt::Display for ValidationError {
             KernelMissing => write!(f, "No kernel specified"),
             ConsoleFileMissing => write!(f, "Path missing when using file console mode"),
             CpusMaxLowerThanBoot => write!(f, "Max CPUs lower than boot CPUs"),
+            #[cfg(feature = "virtio-disk")]
             DiskSocketAndPath => write!(f, "Disk path and vhost socket both provided"),
             VhostUserRequiresSharedMemory => {
                 write!(f, "Using vhost-user requires using shared memory")
@@ -196,11 +210,14 @@ impl fmt::Display for ValidationError {
             ),
             #[cfg(target_arch = "aarch64")]
             CpuTopologyDiesPerPackage => write!(f, "Dies per package must be 1"),
+            #[cfg(feature = "virtio-net")]
             VnetQueueLowerThan2 => write!(f, "Number of queues to virtio_net less than 2"),
+            #[cfg(feature = "virtio-net")]
             VnetQueueFdMismatch => write!(
                 f,
                 "Number of queues to virtio_net does not match the number of input FDs"
             ),
+            #[cfg(feature = "virtio-net")]
             VnetReservedFd => write!(f, "Reserved fd number (<= 2)"),
             HugePageSizeWithoutHugePages => {
                 write!(f, "Huge page size specified but huge pages not enabled")
@@ -235,6 +252,7 @@ impl fmt::Display for ValidationError {
             InvalidPciSegment(pci_segment) => {
                 write!(f, "Invalid PCI segment id: {}", pci_segment)
             }
+            #[cfg(feature = "virtio-balloon")]
             BalloonLargerThanRam(balloon_size, ram_size) => {
                 write!(
                     f,
@@ -286,9 +304,12 @@ impl fmt::Display for Error {
             ParseMemory(o) => write!(f, "Error parsing --memory: {}", o),
             ParseMemoryZone(o) => write!(f, "Error parsing --memory-zone: {}", o),
             ParseMemoryZoneIdMissing => write!(f, "Error parsing --memory-zone: id missing"),
+            #[cfg(feature = "virtio-net")]
             ParseNetwork(o) => write!(f, "Error parsing --net: {}", o),
+            #[cfg(feature = "virtio-disk")]
             ParseDisk(o) => write!(f, "Error parsing --disk: {}", o),
             ParseRng(o) => write!(f, "Error parsing --rng: {}", o),
+            #[cfg(feature = "virtio-balloon")]
             ParseBalloon(o) => write!(f, "Error parsing --balloon: {}", o),
             ParseRestore(o) => write!(f, "Error parsing --restore: {}", o),
             #[cfg(target_arch = "x86_64")]
@@ -332,9 +353,13 @@ pub struct VmParams<'a> {
     pub kernel: Option<&'a str>,
     pub initramfs: Option<&'a str>,
     pub cmdline: Option<&'a str>,
+    #[cfg(feature = "virtio-disk")]
     pub disks: Option<Vec<&'a str>>,
+    #[cfg(feature = "virtio-net")]
     pub net: Option<Vec<&'a str>>,
+    #[cfg(feature = "virtio-rng")]
     pub rng: &'a str,
+    #[cfg(feature = "virtio-balloon")]
     pub balloon: Option<&'a str>,
     pub fs: Option<Vec<&'a str>>,
     pub pmem: Option<Vec<&'a str>>,
@@ -361,6 +386,7 @@ impl<'a> VmParams<'a> {
         let cpus = args.value_of("cpus").unwrap();
         let memory = args.value_of("memory").unwrap();
         let memory_zones: Option<Vec<&str>> = args.values_of("memory-zone").map(|x| x.collect());
+        #[cfg(feature = "virtio-rng")]
         let rng = args.value_of("rng").unwrap();
         let serial = args.value_of("serial").unwrap();
 
@@ -368,9 +394,12 @@ impl<'a> VmParams<'a> {
         let initramfs = args.value_of("initramfs");
         let cmdline = args.value_of("cmdline");
 
+        #[cfg(feature = "virtio-disk")]
         let disks: Option<Vec<&str>> = args.values_of("disk").map(|x| x.collect());
+        #[cfg(feature = "virtio-net")]
         let net: Option<Vec<&str>> = args.values_of("net").map(|x| x.collect());
         let console = args.value_of("console").unwrap();
+        #[cfg(feature = "virtio-balloon")]
         let balloon = args.value_of("balloon");
         let fs: Option<Vec<&str>> = args.values_of("fs").map(|x| x.collect());
         let pmem: Option<Vec<&str>> = args.values_of("pmem").map(|x| x.collect());
@@ -394,9 +423,13 @@ impl<'a> VmParams<'a> {
             kernel,
             initramfs,
             cmdline,
+            #[cfg(feature = "virtio-disk")]
             disks,
+            #[cfg(feature = "virtio-net")]
             net,
+            #[cfg(feature = "virtio-rng")]
             rng,
+            #[cfg(feature = "virtio-balloon")]
             balloon,
             fs,
             pmem,
@@ -932,6 +965,7 @@ impl CmdlineConfig {
     }
 }
 
+#[cfg(feature = "virtio-disk")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct DiskConfig {
     pub path: Option<PathBuf>,
@@ -961,18 +995,22 @@ pub struct DiskConfig {
     pub pci_segment: u16,
 }
 
+#[cfg(feature = "virtio-disk")]
 fn default_diskconfig_num_queues() -> usize {
     DEFAULT_NUM_QUEUES_VUBLK
 }
 
+#[cfg(feature = "virtio-disk")]
 fn default_diskconfig_queue_size() -> u16 {
     DEFAULT_QUEUE_SIZE_VUBLK
 }
 
+#[cfg(feature = "virtio-disk")]
 fn default_diskconfig_poll_queue() -> bool {
     true
 }
 
+#[cfg(feature = "virtio-disk")]
 impl Default for DiskConfig {
     fn default() -> Self {
         Self {
@@ -993,6 +1031,7 @@ impl Default for DiskConfig {
     }
 }
 
+#[cfg(feature = "virtio-disk")]
 impl DiskConfig {
     pub const SYNTAX: &'static str = "Disk parameters \
          \"path=<disk_image_path>,readonly=on|off,direct=on|off,iommu=on|off,\
@@ -1192,6 +1231,7 @@ impl FromStr for VhostMode {
     }
 }
 
+#[cfg(feature = "virtio-net")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct NetConfig {
     #[serde(default = "default_netconfig_tap")]
@@ -1225,30 +1265,37 @@ pub struct NetConfig {
     pub pci_segment: u16,
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_tap() -> Option<String> {
     None
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_ip() -> Ipv4Addr {
     Ipv4Addr::new(192, 168, 249, 1)
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_mask() -> Ipv4Addr {
     Ipv4Addr::new(255, 255, 255, 0)
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_mac() -> MacAddr {
     MacAddr::local_random()
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_num_queues() -> usize {
     DEFAULT_NUM_QUEUES_VUNET
 }
 
+#[cfg(feature = "virtio-net")]
 fn default_netconfig_queue_size() -> u16 {
     DEFAULT_QUEUE_SIZE_VUNET
 }
 
+#[cfg(feature = "virtio-net")]
 impl Default for NetConfig {
     fn default() -> Self {
         Self {
@@ -1271,6 +1318,7 @@ impl Default for NetConfig {
     }
 }
 
+#[cfg(feature = "virtio-net")]
 impl NetConfig {
     pub const SYNTAX: &'static str = "Network parameters \
     \"tap=<if_name>,ip=<ip_addr>,mask=<net_mask>,mac=<mac_addr>,fd=<fd1,fd2...>,iommu=on|off,\
@@ -1351,48 +1399,55 @@ impl NetConfig {
             .convert("pci_segment")
             .map_err(Error::ParseNetwork)?
             .unwrap_or_default();
-        let bw_size = parser
-            .convert("bw_size")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let bw_one_time_burst = parser
-            .convert("bw_one_time_burst")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let bw_refill_time = parser
-            .convert("bw_refill_time")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let ops_size = parser
-            .convert("ops_size")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let ops_one_time_burst = parser
-            .convert("ops_one_time_burst")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let ops_refill_time = parser
-            .convert("ops_refill_time")
-            .map_err(Error::ParseDisk)?
-            .unwrap_or_default();
-        let bw_tb_config = if bw_size != 0 && bw_refill_time != 0 {
-            Some(TokenBucketConfig {
-                size: bw_size,
-                one_time_burst: Some(bw_one_time_burst),
-                refill_time: bw_refill_time,
-            })
-        } else {
-            None
-        };
-        let ops_tb_config = if ops_size != 0 && ops_refill_time != 0 {
-            Some(TokenBucketConfig {
-                size: ops_size,
-                one_time_burst: Some(ops_one_time_burst),
-                refill_time: ops_refill_time,
-            })
-        } else {
-            None
-        };
+        #[cfg(feature = "virtio-block")]
+        {
+            let bw_size = parser
+                .convert("bw_size")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let bw_one_time_burst = parser
+                .convert("bw_one_time_burst")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let bw_refill_time = parser
+                .convert("bw_refill_time")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let ops_size = parser
+                .convert("ops_size")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let ops_one_time_burst = parser
+                .convert("ops_one_time_burst")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let ops_refill_time = parser
+                .convert("ops_refill_time")
+                .map_err(Error::ParseDisk)?
+                .unwrap_or_default();
+            let bw_tb_config = if bw_size != 0 && bw_refill_time != 0 {
+                Some(TokenBucketConfig {
+                    size: bw_size,
+                    one_time_burst: Some(bw_one_time_burst),
+                    refill_time: bw_refill_time,
+                })
+            } else {
+                None
+            };
+            let ops_tb_config = if ops_size != 0 && ops_refill_time != 0 {
+                Some(TokenBucketConfig {
+                    size: ops_size,
+                    one_time_burst: Some(ops_one_time_burst),
+                    refill_time: ops_refill_time,
+                })
+            } else {
+                None
+            };
+        }
+        #[cfg(not(feature = "virtio-block"))]
+        let bw_tb_config = None;
+        let ops_tb_config = None;
+
         let rate_limiter_config = if bw_tb_config.is_some() || ops_tb_config.is_some() {
             Some(RateLimiterConfig {
                 bandwidth: bw_tb_config,
@@ -1459,6 +1514,7 @@ impl NetConfig {
     }
 }
 
+#[cfg(feature = "virtio-rng")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct RngConfig {
     pub src: PathBuf,
@@ -1466,6 +1522,7 @@ pub struct RngConfig {
     pub iommu: bool,
 }
 
+#[cfg(feature = "virtio-rng")]
 impl RngConfig {
     pub fn parse(rng: &str) -> Result<Self> {
         let mut parser = OptionParser::new();
@@ -1487,6 +1544,7 @@ impl RngConfig {
     }
 }
 
+#[cfg(feature = "virtio-rng")]
 impl Default for RngConfig {
     fn default() -> Self {
         RngConfig {
@@ -1496,6 +1554,7 @@ impl Default for RngConfig {
     }
 }
 
+#[cfg(feature = "virtio-balloon")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct BalloonConfig {
     pub size: u64,
@@ -1507,6 +1566,7 @@ pub struct BalloonConfig {
     pub free_page_reporting: bool,
 }
 
+#[cfg(feature = "virtio-balloon")]
 impl BalloonConfig {
     pub const SYNTAX: &'static str =
         "Balloon parameters \"size=<balloon_size>,deflate_on_oom=on|off,\
@@ -2293,10 +2353,14 @@ pub struct VmConfig {
     pub initramfs: Option<InitramfsConfig>,
     #[serde(default)]
     pub cmdline: CmdlineConfig,
+    #[cfg(feature = "virtio-disk")]
     pub disks: Option<Vec<DiskConfig>>,
+    #[cfg(feature = "virtio-net")]
     pub net: Option<Vec<NetConfig>>,
     #[serde(default)]
+    #[cfg(feature = "virtio-rng")]
     pub rng: RngConfig,
+    #[cfg(feature = "virtio-balloon")]
     pub balloon: Option<BalloonConfig>,
     pub fs: Option<Vec<FsConfig>>,
     pub pmem: Option<Vec<PmemConfig>>,
@@ -2355,6 +2419,7 @@ impl VmConfig {
             return Err(ValidationError::CpusMaxLowerThanBoot);
         }
 
+        #[cfg(feature = "virtio-disk")]
         if let Some(disks) = &self.disks {
             for disk in disks {
                 if disk.vhost_socket.as_ref().and(disk.path.as_ref()).is_some() {
@@ -2370,6 +2435,7 @@ impl VmConfig {
             }
         }
 
+        #[cfg(feature = "virtio-net")]
         if let Some(nets) = &self.net {
             for net in nets {
                 if net.vhost_user && !self.memory.shared {
@@ -2442,6 +2508,7 @@ impl VmConfig {
             }
         }
 
+        #[cfg(feature = "virtio-balloon")]
         if let Some(balloon) = &self.balloon {
             let mut ram_size = self.memory.size;
 
@@ -2495,7 +2562,9 @@ impl VmConfig {
     pub fn parse(vm_params: VmParams) -> Result<Self> {
         let mut iommu = false;
 
+        #[cfg(feature = "virtio-disk")]
         let mut disks: Option<Vec<DiskConfig>> = None;
+        #[cfg(feature = "virtio-disk")]
         if let Some(disk_list) = &vm_params.disks {
             let mut disk_config_list = Vec::new();
             for item in disk_list.iter() {
@@ -2508,7 +2577,9 @@ impl VmConfig {
             disks = Some(disk_config_list);
         }
 
+        #[cfg(feature = "virtio-net")]
         let mut net: Option<Vec<NetConfig>> = None;
+        #[cfg(feature = "virtio-net")]
         if let Some(net_list) = &vm_params.net {
             let mut net_config_list = Vec::new();
             for item in net_list.iter() {
@@ -2521,12 +2592,16 @@ impl VmConfig {
             net = Some(net_config_list);
         }
 
+        #[cfg(feature = "virtio-rng")]
         let rng = RngConfig::parse(vm_params.rng)?;
+        #[cfg(feature = "virtio-rng")]
         if rng.iommu {
             iommu = true;
         }
 
+        #[cfg(feature = "virtio-balloon")]
         let mut balloon: Option<BalloonConfig> = None;
+        #[cfg(feature = "virtio-balloon")]
         if let Some(balloon_params) = &vm_params.balloon {
             balloon = Some(BalloonConfig::parse(balloon_params)?);
         }
@@ -2661,9 +2736,13 @@ impl VmConfig {
             kernel,
             initramfs,
             cmdline: CmdlineConfig::parse(vm_params.cmdline)?,
+            #[cfg(feature = "virtio-disk")]
             disks,
+            #[cfg(feature = "virtio-net")]
             net,
+            #[cfg(feature = "virtio-rng")]
             rng,
+            #[cfg(feature = "virtio-balloon")]
             balloon,
             fs,
             pmem,
@@ -3300,6 +3379,7 @@ mod tests {
                 src: PathBuf::from("/dev/urandom"),
                 iommu: false,
             },
+            #[cfg(feature = "virtio-balloon")]
             balloon: None,
             fs: None,
             pmem: None,

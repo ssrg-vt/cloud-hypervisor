@@ -5,9 +5,12 @@
 use crate::device_manager::PciDeviceHandle;
 use pci::PciBdf;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use vm_device::Resource;
-use vm_migration::Migratable;
+#[cfg(feature = "migration")]
+use {
+    vm_migration::Migratable,
+    std::sync::{Arc, Mutex}
+};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct DeviceNode {
@@ -16,6 +19,7 @@ pub struct DeviceNode {
     pub parent: Option<String>,
     pub children: Vec<String>,
     #[serde(skip)]
+    #[cfg(feature = "migration")]
     pub migratable: Option<Arc<Mutex<dyn Migratable>>>,
     pub pci_bdf: Option<PciBdf>,
     #[serde(skip)]
@@ -23,12 +27,16 @@ pub struct DeviceNode {
 }
 
 impl DeviceNode {
-    pub fn new(id: String, migratable: Option<Arc<Mutex<dyn Migratable>>>) -> Self {
+    pub fn new(id: String, 
+        #[cfg(feature = "migration")]
+        migratable: Option<Arc<Mutex<dyn Migratable>>>
+    ) -> Self {
         DeviceNode {
             id,
             resources: Vec::new(),
             parent: None,
             children: Vec::new(),
+            #[cfg(feature = "migration")]
             migratable,
             pci_bdf: None,
             pci_device_handle: None,
@@ -36,6 +44,7 @@ impl DeviceNode {
     }
 }
 
+#[cfg(feature = "migration")]
 #[macro_export]
 macro_rules! device_node {
     ($id:ident) => {
@@ -46,6 +55,17 @@ macro_rules! device_node {
             $id.clone(),
             Some(Arc::clone(&$device) as Arc<Mutex<dyn Migratable>>),
         )
+    };
+}
+
+#[cfg(not(feature = "migration"))]
+#[macro_export]
+macro_rules! device_node {
+    ($id:ident) => {
+        DeviceNode::new($id.clone())
+    };
+    ($id:ident, $device:ident) => {
+        DeviceNode::new($id.clone())
     };
 }
 

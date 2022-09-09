@@ -12,6 +12,7 @@ use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
 use vm_device::interrupt::InterruptSourceGroup;
 use vm_device::BusDevice;
+#[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
@@ -86,6 +87,7 @@ pub struct SerialState {
     baud_divisor: u16,
     in_buffer: Vec<u8>,
 }
+#[cfg(feature = "migration")]
 impl VersionMapped for SerialState {}
 
 impl Serial {
@@ -298,6 +300,7 @@ impl BusDevice for Serial {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Serial {
     fn id(&self) -> String {
         self.id.clone()
@@ -313,8 +316,11 @@ impl Snapshottable for Serial {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Serial {}
+#[cfg(feature = "migration")]
 impl Transportable for Serial {}
+#[cfg(feature = "migration")]
 impl Migratable for Serial {}
 
 #[cfg(test)]
