@@ -14,6 +14,7 @@ use crate::{
     DEVICE_ACKNOWLEDGE, DEVICE_DRIVER, DEVICE_DRIVER_OK, DEVICE_FAILED, DEVICE_FEATURES_OK,
     DEVICE_INIT,
 };
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 use libc::EFD_NONBLOCK;
 use pci::{
@@ -29,7 +30,9 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
-use virtio_queue::{Error as QueueError, Queue};
+#[cfg(feature = "migration")]
+use virtio_queue::Error as QueueError;
+use virtio_queue::Queue;
 use vm_allocator::{AddressAllocator, SystemAllocator};
 use vm_device::dma_mapping::ExternalDmaMapping;
 use vm_device::interrupt::{
@@ -47,6 +50,7 @@ use vmm_sys_util::{errno::Result, eventfd::EventFd};
 /// Vector value used to disable MSI for a queue.
 const VIRTQ_MSI_NO_VECTOR: u16 = 0xffff;
 
+#[cfg(feature = "migration")]
 #[derive(Debug)]
 enum Error {
     /// Failed to retrieve queue ring's index.
@@ -476,6 +480,7 @@ impl VirtioPciDevice {
         Ok(virtio_pci_device)
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> VirtioPciDeviceState {
         VirtioPciDeviceState {
             device_activated: self.device_activated.load(Ordering::Acquire),
@@ -495,6 +500,7 @@ impl VirtioPciDevice {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &VirtioPciDeviceState) -> std::result::Result<(), Error> {
         self.device_activated
             .store(state.device_activated, Ordering::Release);

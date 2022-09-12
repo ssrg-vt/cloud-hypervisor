@@ -22,16 +22,20 @@ use std::io;
 
 #[macro_use]
 mod device;
+#[cfg(feature = "virtio-balloon")]
 pub mod balloon;
 #[cfg(feature = "virtio-block")]
 pub mod block;
 mod console;
 pub mod epoll_helper;
+#[cfg(feature = "virtio-iommu")]
 mod iommu;
 pub mod mem;
 #[cfg(feature = "virtio-net")]
 pub mod net;
+#[cfg(feature = "virtio-pmem")]
 mod pmem;
+#[cfg(feature = "virtio-rng")]
 mod rng;
 pub mod seccomp_filters;
 mod thread_helper;
@@ -40,30 +44,39 @@ pub mod transport;
 pub mod vdpa;
 #[cfg(feature = "vhost-user")]
 pub mod vhost_user;
+#[cfg(feature = "virtio-vsock")]
 pub mod vsock;
+#[cfg(feature = "virtio-watchdog")]
 pub mod watchdog;
 
+#[cfg(feature = "virtio-ballon")]
 pub use self::balloon::*;
 #[cfg(feature = "virtio-block")]
 pub use self::block::*;
 pub use self::console::*;
 pub use self::device::*;
 pub use self::epoll_helper::*;
+#[cfg(feature = "virtio-iommu")]
 pub use self::iommu::*;
 pub use self::mem::*;
 #[cfg(feature = "virtio-net")]
 pub use self::net::*;
+#[cfg(feature = "virtio-pmem")]
 pub use self::pmem::*;
+#[cfg(feature = "virtio-rng")]
 pub use self::rng::*;
 #[cfg(feature = "virtio-vdpa")]
 pub use self::vdpa::*;
+#[cfg(feature = "virtio-vsock")]
 pub use self::vsock::*;
+#[cfg(feature = "virtio-watchdog")]
 pub use self::watchdog::*;
 use vm_memory::{bitmap::AtomicBitmap, GuestAddress, GuestMemory};
 use vm_virtio::VirtioDeviceType;
 
 type GuestMemoryMmap = vm_memory::GuestMemoryMmap<AtomicBitmap>;
 type GuestRegionMmap = vm_memory::GuestRegionMmap<AtomicBitmap>;
+#[cfg(feature = "virtio")]
 type MmapRegion = vm_memory::MmapRegion<AtomicBitmap>;
 
 const DEVICE_INIT: u32 = 0x00;
@@ -74,17 +87,18 @@ const DEVICE_FEATURES_OK: u32 = 0x08;
 const DEVICE_FAILED: u32 = 0x80;
 
 const VIRTIO_F_RING_INDIRECT_DESC: u32 = 28;
-#[cfg(feature = "virtio")]
+#[cfg(feature = "vhost-user")]
 const VIRTIO_F_RING_EVENT_IDX: u32 = 29;
 const VIRTIO_F_VERSION_1: u32 = 32;
 const VIRTIO_F_IOMMU_PLATFORM: u32 = 33;
+#[cfg(feature = "vhost-user")]
 const VIRTIO_F_IN_ORDER: u32 = 35;
-#[cfg(feature = "virtio")]
+#[cfg(feature = "vhost-user")]
 const VIRTIO_F_ORDER_PLATFORM: u32 = 36;
 #[allow(dead_code)]
-#[cfg(feature = "virtio")]
+#[cfg(feature = "vhost-user")]
 const VIRTIO_F_SR_IOV: u32 = 37;
-#[cfg(feature = "virtio")]
+#[cfg(feature = "vhost-user")]
 const VIRTIO_F_NOTIFICATION_DATA: u32 = 38;
 
 #[derive(Debug)]
@@ -99,6 +113,7 @@ pub enum ActivateError {
     CloneExitEventFd(std::io::Error),
     // Failed to spawn thread
     ThreadSpawn(std::io::Error),
+    #[cfg(feature = "vhost-user")]
     /// Failed to create Vhost-user interrupt eventfd
     VhostIrqCreate,
     #[cfg(feature = "vhost-user")]

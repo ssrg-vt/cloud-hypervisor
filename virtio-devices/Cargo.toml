@@ -11,6 +11,13 @@ virtio = []
 virtio-net = ["virtio", "dep:net_util", "dep:net_gen"]
 virtio-block = ["dep:block_util"]
 virtio-pmem = []
+virtio-balloon = []
+virtio-iommu = []
+virtio-rng = []
+virtio-vdpa = []
+virtio-vsock = []
+virtio-watchdog = []
+vhost-user = ["dep:vhost"]
 migration = ["dep:vm-migration"]
 
 [dependencies]
@@ -34,7 +41,7 @@ serde_json = "1.0.79"
 thiserror = "1.0.30"
 versionize = "0.1.6"
 versionize_derive = "0.1.4"
-#vhost = { version = "0.4.0", features = ["vhost-user-master", "vhost-user-slave", "vhost-kern", "vhost-vdpa"] }
+vhost = { version = "0.4.0", features = ["vhost-user-master", "vhost-user-slave", "vhost-kern", "vhost-vdpa"], optional = true }
 virtio-bindings = { version = "0.1.0", features = ["virtio-v5_0_0"] }
 virtio-queue = "0.2.0"
 vm-allocator = { path = "../vm-allocator" }

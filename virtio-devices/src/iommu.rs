@@ -815,6 +815,7 @@ impl Iommu {
         ))
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> IommuState {
         IommuState {
             avail_features: self.common.avail_features,
@@ -839,6 +840,7 @@ impl Iommu {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &IommuState) {
         self.common.avail_features = state.avail_features;
         self.common.acked_features = state.acked_features;

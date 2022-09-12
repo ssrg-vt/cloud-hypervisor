@@ -4,9 +4,12 @@
 //
 
 use crate::{PciCapability, PciCapabilityId};
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 use byteorder::{ByteOrder, LittleEndian};
+#[cfg(feature = "migration")]
 use std::io;
+#[cfg(feature = "migration")]
 use std::result;
 use std::sync::Arc;
 use versionize::{VersionMap, Versionize, VersionizeResult};
@@ -28,6 +31,7 @@ const FUNCTION_MASK_MASK: u16 = (1 << FUNCTION_MASK_BIT) as u16;
 const MSIX_ENABLE_MASK: u16 = (1 << MSIX_ENABLE_BIT) as u16;
 pub const MSIX_TABLE_ENTRY_SIZE: usize = 16;
 
+#[cfg(feature = "migration")]
 #[derive(Debug)]
 enum Error {
     /// Failed enabling the interrupt route.
@@ -105,6 +109,7 @@ impl MsixConfig {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> MsixConfigState {
         MsixConfigState {
             table_entries: self.table_entries.clone(),
@@ -114,6 +119,7 @@ impl MsixConfig {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &MsixConfigState) -> result::Result<(), Error> {
         self.table_entries = state.table_entries.clone();
         self.pba_entries = state.pba_entries.clone();

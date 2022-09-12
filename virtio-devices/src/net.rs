@@ -537,6 +537,7 @@ impl Net {
         )
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> NetState {
         NetState {
             avail_features: self.common.avail_features,
@@ -546,6 +547,7 @@ impl Net {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &NetState) {
         self.common.avail_features = state.avail_features;
         self.common.acked_features = state.acked_features;

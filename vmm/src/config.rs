@@ -19,7 +19,9 @@ use std::result;
 use std::str::FromStr;
 use thiserror::Error;
 #[cfg(any(feature = "virtio-net", feature = "virtio-block"))]
-use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
+use virtio_devices::RateLimiterConfig;
+#[cfg(feature = "virtio-block")]
+use virtio_devices::TokenBucketConfig;
 
 pub const DEFAULT_VCPUS: u8 = 1;
 pub const DEFAULT_MEMORY_MB: u64 = 512;
@@ -67,7 +69,7 @@ pub enum Error {
     ParseMemoryZone(OptionParserError),
     /// Missing 'id' from memory zone
     ParseMemoryZoneIdMissing,
-    #[cfg(feature = "virtio-disk")]
+    #[cfg(feature = "virtio-block")]
     /// Error parsing disk options
     ParseDisk(OptionParserError),
     #[cfg(feature = "virtio-net")]
@@ -132,7 +134,7 @@ pub enum ValidationError {
     ConsoleFileMissing,
     /// Max is less than boot
     CpusMaxLowerThanBoot,
-    #[cfg(feature = "virtio-disk")]
+    #[cfg(feature = "virtio-block")]
     /// Both socket and path specified
     DiskSocketAndPath,
     /// Using vhost user requires shared memory
@@ -195,7 +197,7 @@ impl fmt::Display for ValidationError {
             KernelMissing => write!(f, "No kernel specified"),
             ConsoleFileMissing => write!(f, "Path missing when using file console mode"),
             CpusMaxLowerThanBoot => write!(f, "Max CPUs lower than boot CPUs"),
-            #[cfg(feature = "virtio-disk")]
+            #[cfg(feature = "virtio-block")]
             DiskSocketAndPath => write!(f, "Disk path and vhost socket both provided"),
             VhostUserRequiresSharedMemory => {
                 write!(f, "Using vhost-user requires using shared memory")
@@ -306,7 +308,7 @@ impl fmt::Display for Error {
             ParseMemoryZoneIdMissing => write!(f, "Error parsing --memory-zone: id missing"),
             #[cfg(feature = "virtio-net")]
             ParseNetwork(o) => write!(f, "Error parsing --net: {}", o),
-            #[cfg(feature = "virtio-disk")]
+            #[cfg(feature = "virtio-block")]
             ParseDisk(o) => write!(f, "Error parsing --disk: {}", o),
             ParseRng(o) => write!(f, "Error parsing --rng: {}", o),
             #[cfg(feature = "virtio-balloon")]
@@ -353,7 +355,7 @@ pub struct VmParams<'a> {
     pub kernel: Option<&'a str>,
     pub initramfs: Option<&'a str>,
     pub cmdline: Option<&'a str>,
-    #[cfg(feature = "virtio-disk")]
+    #[cfg(feature = "virtio-block")]
     pub disks: Option<Vec<&'a str>>,
     #[cfg(feature = "virtio-net")]
     pub net: Option<Vec<&'a str>>,
@@ -394,7 +396,7 @@ impl<'a> VmParams<'a> {
         let initramfs = args.value_of("initramfs");
         let cmdline = args.value_of("cmdline");
 
-        #[cfg(feature = "virtio-disk")]
+        #[cfg(feature = "virtio-block")]
         let disks: Option<Vec<&str>> = args.values_of("disk").map(|x| x.collect());
         #[cfg(feature = "virtio-net")]
         let net: Option<Vec<&str>> = args.values_of("net").map(|x| x.collect());
@@ -423,7 +425,7 @@ impl<'a> VmParams<'a> {
             kernel,
             initramfs,
             cmdline,
-            #[cfg(feature = "virtio-disk")]
+            #[cfg(feature = "virtio-block")]
             disks,
             #[cfg(feature = "virtio-net")]
             net,
@@ -965,7 +967,7 @@ impl CmdlineConfig {
     }
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct DiskConfig {
     pub path: Option<PathBuf>,
@@ -995,22 +997,22 @@ pub struct DiskConfig {
     pub pci_segment: u16,
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 fn default_diskconfig_num_queues() -> usize {
     DEFAULT_NUM_QUEUES_VUBLK
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 fn default_diskconfig_queue_size() -> u16 {
     DEFAULT_QUEUE_SIZE_VUBLK
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 fn default_diskconfig_poll_queue() -> bool {
     true
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 impl Default for DiskConfig {
     fn default() -> Self {
         Self {
@@ -1031,7 +1033,7 @@ impl Default for DiskConfig {
     }
 }
 
-#[cfg(feature = "virtio-disk")]
+#[cfg(feature = "virtio-block")]
 impl DiskConfig {
     pub const SYNTAX: &'static str = "Disk parameters \
          \"path=<disk_image_path>,readonly=on|off,direct=on|off,iommu=on|off,\
@@ -2353,7 +2355,7 @@ pub struct VmConfig {
     pub initramfs: Option<InitramfsConfig>,
     #[serde(default)]
     pub cmdline: CmdlineConfig,
-    #[cfg(feature = "virtio-disk")]
+    #[cfg(feature = "virtio-block")]
     pub disks: Option<Vec<DiskConfig>>,
     #[cfg(feature = "virtio-net")]
     pub net: Option<Vec<NetConfig>>,
@@ -2419,7 +2421,7 @@ impl VmConfig {
             return Err(ValidationError::CpusMaxLowerThanBoot);
         }
 
-        #[cfg(feature = "virtio-disk")]
+        #[cfg(feature = "virtio-block")]
         if let Some(disks) = &self.disks {
             for disk in disks {
                 if disk.vhost_socket.as_ref().and(disk.path.as_ref()).is_some() {
@@ -2562,9 +2564,9 @@ impl VmConfig {
     pub fn parse(vm_params: VmParams) -> Result<Self> {
         let mut iommu = false;
 
-        #[cfg(feature = "virtio-disk")]
+        #[cfg(feature = "virtio-block")]
         let mut disks: Option<Vec<DiskConfig>> = None;
-        #[cfg(feature = "virtio-disk")]
+        #[cfg(feature = "virtio-block")]
         if let Some(disk_list) = &vm_params.disks {
             let mut disk_config_list = Vec::new();
             for item in disk_list.iter() {
@@ -2736,7 +2738,7 @@ impl VmConfig {
             kernel,
             initramfs,
             cmdline: CmdlineConfig::parse(vm_params.cmdline)?,
-            #[cfg(feature = "virtio-disk")]
+            #[cfg(feature = "virtio-block")]
             disks,
             #[cfg(feature = "virtio-net")]
             net,

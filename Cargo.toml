@@ -64,24 +64,34 @@ tdx = ["vmm/tdx"]
 virtio-net = ["vmm/virtio-net", "dep:net_util"]
 virtio-block = ["vmm/virtio-block"]
 virtio-pmem = ["vmm/virtio-pmem"]
+virtio-rng = ["vmm/virtio-rng"]
+virtio-vsock = ["vmm/virtio-vsock"]
+virtio-watchdog = ["vmm/virtio-watchdog"]
+virtio-balloon = ["vmm/virtio-balloon"]
+virtio-iommu = ["vmm/virtio-iommu"]
+vhost-user = ["vmm/vhost-user"]
+vfio-user = ["vmm/vfio-user"]
+vhdx = ["vmm/vhdx"]
+qcow = ["vmm/qcow"]
+migration = ["vmm/migration"]
 
 [workspace]
 members = [
     "acpi_tables",
     "api_client",
     "arch",
-    "block_util",
+#    "block_util",
     "devices",
     "event_monitor",
     "hypervisor",
-    "net_gen",
+#    "net_gen",
 #    "net_util",
     "option_parser",
     "pci",
     "performance-metrics",
 #    "qcow",
     "rate_limiter",
-    "test_infra",
+#    "test_infra",
 #    "vfio_user",
 #    "vhdx",
 #    "vhost_user_block",

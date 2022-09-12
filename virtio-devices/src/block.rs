@@ -37,7 +37,9 @@ use versionize_derive::Versionize;
 use virtio_bindings::bindings::virtio_blk::*;
 use virtio_queue::Queue;
 use vm_memory::{ByteValued, Bytes, GuestAddressSpace, GuestMemoryAtomic};
+#[cfg(feature = "migration")]
 use vm_migration::VersionMapped;
+#[cfg(feature = "migration")]
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
@@ -396,6 +398,7 @@ pub struct BlockState {
     pub config: VirtioBlockConfig,
 }
 
+#[cfg(feature = "migration")]
 impl VersionMapped for BlockState {}
 
 impl Block {
@@ -496,6 +499,7 @@ impl Block {
         })
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> BlockState {
         BlockState {
             disk_path: self.disk_path.to_str().unwrap().to_owned(),
@@ -506,6 +510,7 @@ impl Block {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &BlockState) {
         self.disk_path = state.disk_path.clone().into();
         self.disk_nsectors = state.disk_nsectors;
@@ -689,6 +694,7 @@ impl VirtioDevice for Block {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Pausable for Block {
     fn pause(&mut self) -> result::Result<(), MigratableError> {
         self.common.pause()
@@ -699,6 +705,7 @@ impl Pausable for Block {
     }
 }
 
+#[cfg(feature = "migration")]
 impl Snapshottable for Block {
     fn id(&self) -> String {
         self.id.clone()
@@ -713,5 +720,7 @@ impl Snapshottable for Block {
         Ok(())
     }
 }
+#[cfg(feature = "migration")]
 impl Transportable for Block {}
+#[cfg(feature = "migration")]
 impl Migratable for Block {}

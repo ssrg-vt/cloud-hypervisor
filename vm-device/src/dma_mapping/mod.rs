@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
 
+#[cfg(feature = "vfio-user")]
 pub mod vfio;
 
 /// Trait meant for triggering the DMA mapping update related to an external

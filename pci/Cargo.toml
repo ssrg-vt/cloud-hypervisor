@@ -6,15 +6,18 @@ edition = "2021"
 
 [features]
 default = []
-kvm = ["vfio-ioctls/kvm"]
-mshv = ["vfio-ioctls/mshv"]
+vfio-user = ["vfio-ioctls/kvm", "dep:vfio_user"]
+kvm = []
+mshv = []
+#kvm = ["vfio-ioctls/kvm"]
+#mshv = ["vfio-ioctls/mshv"]
 
 [dependencies]
 anyhow = "1.0.57"
 byteorder = "1.4.3"
 hypervisor = { path = "../hypervisor" }
-vfio-ioctls = { git = "https://github.com/rust-vmm/vfio", branch = "main", default-features = false }
-#vfio_user = { path = "../vfio_user" }
+vfio-ioctls = { git = "https://github.com/rust-vmm/vfio", branch = "main", default-features = false, optional = true }
+vfio_user = { path = "../vfio_user", optional = true }
 vmm-sys-util = "0.9.0"
 libc = "0.2.124"
 log = "0.4.16"
@@ -26,8 +29,8 @@ versionize_derive = "0.1.4"
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = "0.7.0"
-#vm-migration = { path = "../vm-migration" }
+vm-migration = { path = "../vm-migration", optional = true }
 
-[dependencies.vfio-bindings]
-version = "0.3.1"
-features = ["fam-wrappers"]
+#[dependencies.vfio-bindings]
+#version = "0.3.1"
+#features = ["fam-wrappers"]

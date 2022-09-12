@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
 //
 
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 use byteorder::{ByteOrder, LittleEndian};
+#[cfg(feature = "migration")]
 use std::io;
 use std::sync::Arc;
+#[cfg(feature = "migration")]
 use thiserror::Error;
 use versionize::{VersionMap, Versionize, VersionizeResult};
 use versionize_derive::Versionize;
@@ -39,6 +42,7 @@ pub fn msi_num_enabled_vectors(msg_ctl: u16) -> usize {
     1 << field
 }
 
+#[cfg(feature = "migration")]
 #[derive(Error, Debug)]
 enum Error {
     #[error("Failed enabling the interrupt route: {0}")]
@@ -198,10 +202,12 @@ impl MsiConfig {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> MsiConfigState {
         MsiConfigState { cap: self.cap }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &MsiConfigState) -> Result<(), Error> {
         self.cap = state.cap;
 

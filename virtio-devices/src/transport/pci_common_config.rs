@@ -66,6 +66,7 @@ pub struct VirtioPciCommonConfig {
 }
 
 impl VirtioPciCommonConfig {
+    #[cfg(feature = "migration")]
     fn state(&self) -> VirtioPciCommonConfigState {
         VirtioPciCommonConfigState {
             driver_status: self.driver_status,
@@ -78,6 +79,7 @@ impl VirtioPciCommonConfig {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &VirtioPciCommonConfigState) {
         self.driver_status = state.driver_status;
         self.config_generation = state.config_generation;

@@ -15,6 +15,6 @@ thiserror = "1.0.30"
 vm-memory = { version = "0.7.0", features = ["backend-mmap", "backend-atomic"] }
 vmm-sys-util = ">=0.3.1"
 
-[dependencies.vfio-bindings]
-version = "0.3.1"
-features = ["fam-wrappers"]
+#[dependencies.vfio-bindings]
+#version = "0.3.1"
+#features = ["fam-wrappers"]

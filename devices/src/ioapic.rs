@@ -10,6 +10,7 @@
 // See https://pdos.csail.mit.edu/6.828/2016/readings/ia32/ioapic.pdf for a specification.
 
 use super::interrupt_controller::{Error, InterruptController};
+#[cfg(feature = "migration")]
 use anyhow::anyhow;
 use byteorder::{ByteOrder, LittleEndian};
 use std::result;
@@ -22,7 +23,6 @@ use vm_device::interrupt::{
 };
 use vm_device::BusDevice;
 use vm_memory::GuestAddress;
-#[cfg(feature = "migration")]
 #[cfg(feature = "migration")]
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
@@ -130,6 +130,7 @@ fn decode_irq_from_selector(selector: u8) -> (usize, bool) {
 }
 
 pub struct Ioapic {
+    #[cfg(feature = "migration")]
     id: String,
     id_reg: u32,
     reg_sel: u32,
@@ -194,6 +195,7 @@ impl BusDevice for Ioapic {
 
 impl Ioapic {
     pub fn new(
+        #[cfg(feature = "migration")]
         id: String,
         apic_address: GuestAddress,
         interrupt_manager: Arc<dyn InterruptManager<GroupConfig = MsiIrqGroupConfig>>,
@@ -208,6 +210,7 @@ impl Ioapic {
         // The IOAPIC is created with entries already masked. The guest will be
         // in charge of unmasking them if/when necessary.
         Ok(Ioapic {
+            #[cfg(feature = "migration")]
             id,
             id_reg: 0,
             reg_sel: 0,
@@ -292,6 +295,7 @@ impl Ioapic {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> IoapicState {
         IoapicState {
             id_reg: self.id_reg,
@@ -302,6 +306,7 @@ impl Ioapic {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &IoapicState) -> Result<()> {
         self.id_reg = state.id_reg;
         self.reg_sel = state.reg_sel;

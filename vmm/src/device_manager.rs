@@ -272,6 +272,7 @@ pub enum DeviceManagerError {
     /// Failed to convert Path to &str for the virtio-vsock device.
     CreateVsockConvertPath,
 
+    #[cfg(feature = "virtio-vsock")]
     /// Cannot create virtio-vsock backend
     CreateVsockBackend(virtio_devices::vsock::VsockUnixError),
 
@@ -473,6 +474,7 @@ pub enum DeviceManagerError {
     /// Cannot create virtio-mem device
     CreateVirtioMem(io::Error),
 
+    #[cfg(feature = "virtio-mem")]
     /// Cannot generate a ResizeSender from the Resize object.
     CreateResizeSender(virtio_devices::mem::Error),
 
@@ -541,9 +543,11 @@ pub enum DeviceManagerError {
     #[cfg(feature = "vhdx")]
     CreateFixedVhdxDiskSync(vhdx::vhdx::VhdxError),
 
+    #[cfg(feature = "virtio-mem")]
     /// Failed to add DMA mapping handler to virtio-mem device.
     AddDmaMappingHandlerVirtioMem(virtio_devices::mem::Error),
 
+    #[cfg(feature = "virtio-mem")]
     /// Failed to remove DMA mapping handler from virtio-mem device.
     RemoveDmaMappingHandlerVirtioMem(virtio_devices::mem::Error),
 
@@ -1058,15 +1062,16 @@ pub struct DeviceManager {
     // Flash device for UEFI on AArch64
     uefi_flash: Option<GuestMemoryAtomic<GuestMemoryMmap>>,
 
-    // Flag to force setting the iommu on virtio devices
     #[cfg(feature = "virtio")]
+    // Flag to force setting the iommu on virtio devices
     force_iommu: bool,
 
+    #[cfg(feature = "migration")]
     // Helps identify if the VM is currently being restored
     restoring: bool,
 
-    // io_uring availability if detected
     #[cfg(feature = "virtio-block")]
+    // io_uring availability if detected
     io_uring_supported: Option<bool>,
 }
 
@@ -1224,6 +1229,7 @@ impl DeviceManager {
             uefi_flash: None,
             #[cfg(feature = "virtio")]
             force_iommu,
+            #[cfg(feature = "migration")]
             restoring,
             #[cfg(feature = "virtio-block")]
             io_uring_supported: None,
@@ -1511,6 +1517,7 @@ impl DeviceManager {
         // Create IOAPIC
         let interrupt_controller = Arc::new(Mutex::new(
             ioapic::Ioapic::new(
+                #[cfg(feature = "migration")]
                 id.clone(),
                 APIC_START,
                 Arc::clone(&self.msi_interrupt_manager),
@@ -1828,6 +1835,7 @@ impl DeviceManager {
             .map_err(DeviceManagerError::CreateInterruptGroup)?;
 
         let serial = Arc::new(Mutex::new(Serial::new(
+            #[cfg(feature = "migration")]
             id.clone(),
             interrupt_group,
             serial_writer,
@@ -2284,7 +2292,7 @@ impl DeviceManager {
                 detect_image_type(&mut file).map_err(DeviceManagerError::DetectImageType)?;
 
             let image = match image_type {
-                #[cfg(feature = "FixedVhd")]
+                #[cfg(feature = "vhd")]
                 ImageType::FixedVhd => {
                     // Use asynchronous backend relying on io_uring if the
                     // syscalls are supported.
@@ -2358,15 +2366,23 @@ impl DeviceManager {
             ));
 
             let virtio_device = Arc::clone(&dev) as Arc<Mutex<dyn virtio_devices::VirtioDevice>>;
+            #[cfg(feature = "migration")]
             let migratable_device = dev as Arc<Mutex<dyn Migratable>>;
 
             // Fill the device tree with a new node. In case of restore, we
             // know there is nothing to do, so we can simply override the
             // existing entry.
+            #[cfg(feature = "migration")]
             self.device_tree
                 .lock()
                 .unwrap()
                 .insert(id.clone(), device_node!(id, migratable_device));
+
+            #[cfg(not(feature = "migration"))]
+            self.device_tree
+                .lock()
+                .unwrap()
+                .insert(id.clone(), device_node!(id, None));
 
             Ok(MetaVirtioDevice {
                 virtio_device,

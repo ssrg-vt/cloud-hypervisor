@@ -61,6 +61,7 @@ const DEFAULT_BAUD_DIVISOR: u16 = 12; // 9600 bps
 /// This can optionally write the guest's output to a Write trait object. To send input to the
 /// guest, use `queue_input_bytes`.
 pub struct Serial {
+    #[cfg(feature = "migration")]
     id: String,
     interrupt_enable: u8,
     interrupt_identification: u8,
@@ -92,11 +93,13 @@ impl VersionMapped for SerialState {}
 
 impl Serial {
     pub fn new(
+        #[cfg(feature = "migration")]
         id: String,
         interrupt: Arc<dyn InterruptSourceGroup>,
         out: Option<Box<dyn io::Write + Send>>,
     ) -> Serial {
         Serial {
+            #[cfg(feature = "migration")]
             id,
             interrupt_enable: 0,
             interrupt_identification: DEFAULT_INTERRUPT_IDENTIFICATION,
@@ -114,16 +117,26 @@ impl Serial {
 
     /// Constructs a Serial port ready for output.
     pub fn new_out(
+        #[cfg(feature = "migration")]
         id: String,
         interrupt: Arc<dyn InterruptSourceGroup>,
         out: Box<dyn io::Write + Send>,
     ) -> Serial {
-        Self::new(id, interrupt, Some(out))
+        Self::new(
+            #[cfg(feature = "migration")]
+            id,
+            interrupt, Some(out))
     }
 
     /// Constructs a Serial port with no connected output.
-    pub fn new_sink(id: String, interrupt: Arc<dyn InterruptSourceGroup>) -> Serial {
-        Self::new(id, interrupt, None)
+    pub fn new_sink(
+        #[cfg(feature = "migration")]
+        id: String,
+        interrupt: Arc<dyn InterruptSourceGroup>) -> Serial {
+        Self::new(
+            #[cfg(feature = "migration")]
+            id,
+            interrupt, None)
     }
 
     pub fn set_out(&mut self, out: Box<dyn io::Write + Send>) {
@@ -231,6 +244,7 @@ impl Serial {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> SerialState {
         SerialState {
             interrupt_enable: self.interrupt_enable,
@@ -245,6 +259,7 @@ impl Serial {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &SerialState) {
         self.interrupt_enable = state.interrupt_enable;
         self.interrupt_identification = state.interrupt_identification;

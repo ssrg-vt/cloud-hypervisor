@@ -487,6 +487,7 @@ impl PciConfiguration {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> PciConfigurationState {
         PciConfigurationState {
             registers: self.registers.to_vec(),
@@ -500,6 +501,7 @@ impl PciConfiguration {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &PciConfigurationState) {
         self.registers.clone_from_slice(state.registers.as_slice());
         self.writable_bits

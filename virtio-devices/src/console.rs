@@ -442,6 +442,7 @@ impl Console {
         ))
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> ConsoleState {
         ConsoleState {
             avail_features: self.common.avail_features,
@@ -451,6 +452,7 @@ impl Console {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &ConsoleState) {
         self.common.avail_features = state.avail_features;
         self.common.acked_features = state.acked_features;

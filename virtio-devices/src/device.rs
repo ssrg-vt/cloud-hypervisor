@@ -15,9 +15,11 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::num::Wrapping;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::AtomicBool,
     Arc, Barrier,
 };
+#[cfg(feature = "migration")]
+use std::sync::atomic::Ordering;
 use std::thread;
 use virtio_queue::Queue;
 use vm_memory::{GuestAddress, GuestMemoryAtomic, GuestUsize};

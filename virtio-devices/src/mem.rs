@@ -14,9 +14,11 @@
 
 use super::Error as DeviceError;
 use super::{
-    ActivateError, ActivateResult, EpollHelper, EpollHelperError, EpollHelperHandler, VirtioCommon,
+    ActivateResult, EpollHelper, EpollHelperError, EpollHelperHandler, VirtioCommon,
     VirtioDevice, VirtioDeviceType, EPOLL_HELPER_EVENT_LAST, VIRTIO_F_VERSION_1,
 };
+#[cfg(feature = "migration")]
+use super::ActivateError;
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, GuestRegionMmap};
@@ -957,6 +959,7 @@ impl Mem {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn state(&self) -> MemState {
         MemState {
             avail_features: self.common.avail_features,
@@ -966,6 +969,7 @@ impl Mem {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn set_state(&mut self, state: &MemState) {
         self.common.avail_features = state.avail_features;
         self.common.acked_features = state.acked_features;
