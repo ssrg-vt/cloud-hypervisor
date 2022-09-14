@@ -106,6 +106,10 @@ use hypervisor::IoEventAddress;
 use libc::{
     MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED, O_TMPFILE, PROT_READ, PROT_WRITE,
 };
+
+use std::mem;
+use libc::{mprotect, PROT_NONE, c_void};
+
 use libc::{cfmakeraw, isatty, tcgetattr, tcsetattr, termios, TCSANOW,};
 #[cfg(target_arch = "x86_64")]
 use pci::PciConfigIo;
@@ -452,6 +456,9 @@ pub enum DeviceManagerError {
 
     /// Failed to find device corresponding to the given identifier.
     UnknownDeviceId(String),
+
+    /// Failed to find device corresponding to the given identifier.
+    MprotectFailed(String),
 
     /// Failed to find an available PCI device ID.
     NextPciDeviceId(pci::PciRootError),
@@ -2318,7 +2325,18 @@ impl DeviceManager {
                         Box::new(RawFileDisk::new(file)) as Box<dyn DiskFile>
                     } else {
                         info!("Using synchronous RAW disk file");
-                        Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>
+                        let b = Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>;
+                        let b = unsafe {
+                            let b = Box::into_raw(b) as *mut c_void;
+                            if mprotect(b, mem::size_of::<RawFileDiskSync>(), PROT_NONE) == -1 {
+                                return Err(DeviceManagerError::MprotectFailed("1234".to_string()));
+                            }
+                            b
+                        };
+                        let mut b: Box<RawFileDiskSync> = unsafe {
+                            Box::from_raw(b as *mut RawFileDiskSync)
+                        };
+                        b
                     }
                 }
                 #[cfg(feature = "qcow2")]
@@ -2941,7 +2959,10 @@ impl DeviceManager {
             base: region_base,
             size: region_size,
         });
-        node.migratable = Some(Arc::clone(&virtio_pmem_device) as Arc<Mutex<dyn Migratable>>);
+ 
+        #[cfg(feature = "migration")] {
+            node.migratable = Some(Arc::clone(&virtio_pmem_device) as Arc<Mutex<dyn Migratable>>);
+        }
         self.device_tree.lock().unwrap().insert(id.clone(), node);
 
         Ok(MetaVirtioDevice {
