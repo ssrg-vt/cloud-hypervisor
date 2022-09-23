@@ -1608,6 +1608,7 @@ impl Vm {
             net.retain(|dev| dev.id.as_ref() != Some(&id));
         }
 
+        #[cfg(feature = "virtio-pmem")]
         // Remove if pmem device
         if let Some(pmem) = config.pmem.as_mut() {
             pmem.retain(|dev| dev.id.as_ref() != Some(&id));

@@ -107,9 +107,6 @@ use libc::{
     MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED, O_TMPFILE, PROT_READ, PROT_WRITE,
 };
 
-use std::mem;
-use libc::{mprotect, PROT_NONE, c_void};
-
 use libc::{cfmakeraw, isatty, tcgetattr, tcsetattr, termios, TCSANOW,};
 #[cfg(target_arch = "x86_64")]
 use pci::PciConfigIo;
@@ -2325,18 +2322,7 @@ impl DeviceManager {
                         Box::new(RawFileDisk::new(file)) as Box<dyn DiskFile>
                     } else {
                         info!("Using synchronous RAW disk file");
-                        let b = Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>;
-                        let b = unsafe {
-                            let b = Box::into_raw(b) as *mut c_void;
-                            if mprotect(b, mem::size_of::<RawFileDiskSync>(), PROT_NONE) == -1 {
-                                return Err(DeviceManagerError::MprotectFailed("1234".to_string()));
-                            }
-                            b
-                        };
-                        let mut b: Box<RawFileDiskSync> = unsafe {
-                            Box::from_raw(b as *mut RawFileDiskSync)
-                        };
-                        b
+                        Box::new(RawFileDiskSync::new(file)) as Box<dyn DiskFile>
                     }
                 }
                 #[cfg(feature = "qcow2")]

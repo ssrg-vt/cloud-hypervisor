@@ -51,6 +51,7 @@ pub enum Error {
     ParseFsSockMissing,
     /// Cannot have dax=off along with cache_size parameter.
     InvalidCacheSizeWithDaxOff,
+    #[cfg(feature = "virtio-pmem")]
     /// Missing persistent memory file parameter.
     ParsePmemFileMissing,
     /// Missing vsock socket path parameter.
@@ -82,6 +83,7 @@ pub enum Error {
     ParseBalloon(OptionParserError),
     /// Error parsing filesystem parameters
     ParseFileSystem(OptionParserError),
+    #[cfg(feature = "virtio-pmem")]
     /// Error parsing persistent memory parameters
     ParsePersistentMemory(OptionParserError),
     /// Failed parsing console
@@ -298,7 +300,9 @@ impl fmt::Display for Error {
             InvalidCacheSizeWithDaxOff => {
                 write!(f, "Error parsing --fs: cache_size used with dax=on")
             }
+            #[cfg(feature = "virtio-pmem")]
             ParsePersistentMemory(o) => write!(f, "Error parsing --pmem: {}", o),
+            #[cfg(feature = "virtio-pmem")]
             ParsePmemFileMissing => write!(f, "Error parsing --pmem: file missing"),
             ParseVsock(o) => write!(f, "Error parsing --vsock: {}", o),
             ParseVsockCidMissing => write!(f, "Error parsing --vsock: cid missing"),
@@ -363,7 +367,9 @@ pub struct VmParams<'a> {
     pub rng: &'a str,
     #[cfg(feature = "virtio-balloon")]
     pub balloon: Option<&'a str>,
+    #[cfg(feature = "virtio-fs")]
     pub fs: Option<Vec<&'a str>>,
+    #[cfg(feature = "virtio-pmem")]
     pub pmem: Option<Vec<&'a str>>,
     pub serial: &'a str,
     pub console: &'a str,
@@ -403,7 +409,9 @@ impl<'a> VmParams<'a> {
         let console = args.value_of("console").unwrap();
         #[cfg(feature = "virtio-balloon")]
         let balloon = args.value_of("balloon");
+        #[cfg(feature = "virtio-fs")]
         let fs: Option<Vec<&str>> = args.values_of("fs").map(|x| x.collect());
+        #[cfg(feature = "virtio-pmem")]
         let pmem: Option<Vec<&str>> = args.values_of("pmem").map(|x| x.collect());
         let devices: Option<Vec<&str>> = args.values_of("device").map(|x| x.collect());
         let user_devices: Option<Vec<&str>> = args.values_of("user-device").map(|x| x.collect());
@@ -433,7 +441,9 @@ impl<'a> VmParams<'a> {
             rng,
             #[cfg(feature = "virtio-balloon")]
             balloon,
+            #[cfg(feature = "virtio-fs")]
             fs,
+            #[cfg(feature = "virtio-pmem")]
             pmem,
             serial,
             console,
@@ -1607,6 +1617,7 @@ impl BalloonConfig {
     }
 }
 
+#[cfg(feature = "virtio-fs")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct FsConfig {
     pub tag: String,
@@ -1625,22 +1636,27 @@ pub struct FsConfig {
     pub pci_segment: u16,
 }
 
+#[cfg(feature = "virtio-fs")]
 fn default_fsconfig_num_queues() -> usize {
     1
 }
 
+#[cfg(feature = "virtio-fs")]
 fn default_fsconfig_queue_size() -> u16 {
     1024
 }
 
+#[cfg(feature = "virtio-fs")]
 fn default_fsconfig_dax() -> bool {
     false
 }
 
+#[cfg(feature = "virtio-fs")]
 fn default_fsconfig_cache_size() -> u64 {
     0x0002_0000_0000
 }
 
+#[cfg(feature = "virtio-fs")]
 impl Default for FsConfig {
     fn default() -> Self {
         Self {
@@ -1656,6 +1672,7 @@ impl Default for FsConfig {
     }
 }
 
+#[cfg(feature = "virtio-fs")]
 impl FsConfig {
     pub const SYNTAX: &'static str = "virtio-fs parameters \
     \"tag=<tag_name>,socket=<socket_path>,num_queues=<number_of_queues>,\
@@ -1752,6 +1769,7 @@ impl FsConfig {
     }
 }
 
+#[cfg(feature = "virtio-pmem")]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
 pub struct PmemConfig {
     pub file: PathBuf,
@@ -1769,6 +1787,7 @@ pub struct PmemConfig {
     pub pci_segment: u16,
 }
 
+#[cfg(feature = "virtio-pmem")]
 impl PmemConfig {
     pub const SYNTAX: &'static str = "Persistent memory parameters \
     \"file=<backing_file_path>,size=<persistent_memory_size>,iommu=on|off,\
@@ -2364,7 +2383,9 @@ pub struct VmConfig {
     pub rng: RngConfig,
     #[cfg(feature = "virtio-balloon")]
     pub balloon: Option<BalloonConfig>,
+    #[cfg(feature = "virtio-fs")]
     pub fs: Option<Vec<FsConfig>>,
+    #[cfg(feature = "virtio-pmem")]
     pub pmem: Option<Vec<PmemConfig>>,
     #[serde(default = "ConsoleConfig::default_serial")]
     pub serial: ConsoleConfig,
@@ -2447,6 +2468,7 @@ impl VmConfig {
             }
         }
 
+        #[cfg(feature = "virtio-fs")]
         if let Some(fses) = &self.fs {
             if !fses.is_empty() && !self.memory.shared {
                 return Err(ValidationError::VhostUserRequiresSharedMemory);
@@ -2456,6 +2478,7 @@ impl VmConfig {
             }
         }
 
+        #[cfg(feature = "virtio-pmem")]
         if let Some(pmems) = &self.pmem {
             for pmem in pmems {
                 pmem.validate(self)?;
@@ -2608,7 +2631,9 @@ impl VmConfig {
             balloon = Some(BalloonConfig::parse(balloon_params)?);
         }
 
+        #[cfg(feature = "virtio-fs")]
         let mut fs: Option<Vec<FsConfig>> = None;
+        #[cfg(feature = "virtio-fs")]
         if let Some(fs_list) = &vm_params.fs {
             let mut fs_config_list = Vec::new();
             for item in fs_list.iter() {
@@ -2617,7 +2642,9 @@ impl VmConfig {
             fs = Some(fs_config_list);
         }
 
+        #[cfg(feature = "virtio-pmem")]
         let mut pmem: Option<Vec<PmemConfig>> = None;
+        #[cfg(feature = "virtio-pmem")]
         if let Some(pmem_list) = &vm_params.pmem {
             let mut pmem_config_list = Vec::new();
             for item in pmem_list.iter() {
@@ -2746,7 +2773,9 @@ impl VmConfig {
             rng,
             #[cfg(feature = "virtio-balloon")]
             balloon,
+            #[cfg(feature = "virtio-fs")]
             fs,
+            #[cfg(feature = "virtio-pmem")]
             pmem,
             serial,
             console,
