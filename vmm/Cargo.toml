@@ -39,6 +39,7 @@ sev_snp = [
   "virtio-devices/sev_snp",
 ]
 tdx = ["arch/tdx", "hypervisor/tdx"]
+mprotect = ["virtio-devices/mprotect"]
 tracing = ["tracer/tracing"]
 
 [dependencies]
