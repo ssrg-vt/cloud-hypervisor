@@ -61,6 +61,7 @@ gdb = ["vmm/gdb"]
 kvm = ["vmm/kvm"]
 mshv = ["vmm/mshv"]
 tdx = ["vmm/tdx"]
+mprotect = ["vmm/mprotect"]
 
 [workspace]
 members = [
