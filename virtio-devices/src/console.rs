@@ -27,7 +27,7 @@ use vmm_sys_util::eventfd::EventFd;
 use std::mem;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_void, mprotect, PROT_EXEC, PROT_NONE, PROT_READ, PROT_WRITE};
+use libc::{c_void, mprotect, PROT_NONE, PROT_READ, PROT_WRITE};
 
 use super::{
     ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError, EpollHelperHandler,
@@ -354,15 +354,25 @@ impl ConsoleEpollHandler {
         let handler = unsafe {
             let handler = self as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1  {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };
 
         #[cfg(feature = "mprotect")]
-        let mut fake_handler = FakeHandler{console_handler: handler};
+        let mut fake_handler = FakeHandler{handler: handler};
         #[cfg(feature = "mprotect")]
         helper.run_with_timeout(paused, paused_sync, &mut fake_handler, timeout, enable_event_list)?;
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let handler = self as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE)
+                == -1
+            {
+                error!("mprotect failed");
+            }
+        };
 
         Ok(())
     }
@@ -399,6 +409,14 @@ impl ConsoleEpollHandler {
             epoll::Events::EPOLLIN | epoll::Events::EPOLLONESHOT,
         )?;
         self.file_event_registered = true;
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let handler = self as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
+            }
+        };
 
         Ok(())
     }
@@ -563,7 +581,7 @@ impl EpollHelperHandler for ConsoleEpollHandler {
 
 #[cfg(feature = "mprotect")]
 pub struct FakeHandler {
-    console_handler: *mut c_void,
+    handler: *mut c_void,
 }
 
 #[cfg(feature = "mprotect")]
@@ -573,20 +591,19 @@ impl EpollHelperHandler for FakeHandler {
         helper: &mut EpollHelper,
         event: &epoll::Event,
     ) -> Result<(), EpollHelperError> {
-        //let mut handler: ConsoleEpollHandler = *rprotect(self.console_handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE);
         let handler = unsafe {
-            if mprotect(self.console_handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE | PROT_EXEC) == -1  {
-                println!("mprotect failed");
+            if mprotect(self.handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
             }
-            &mut *(self.console_handler as *mut ConsoleEpollHandler)
+            &mut *(self.handler as *mut ConsoleEpollHandler)
         };
 
         let res = handler.handle_event(helper, event);
 
-        self.console_handler = unsafe {
+        self.handler = unsafe {
             let handler = handler as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1  {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };
@@ -597,22 +614,22 @@ impl EpollHelperHandler for FakeHandler {
     fn handle_timeout(&mut self, helper: &mut EpollHelper) -> Result<(), EpollHelperError> {
         let handler = unsafe {
             if mprotect(
-                self.console_handler,
+                self.handler,
                 mem::size_of::<ConsoleEpollHandler>(),
-                PROT_READ | PROT_WRITE | PROT_EXEC,
+                PROT_READ | PROT_WRITE,
             ) == -1
             {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
-            &mut *(self.console_handler as *mut ConsoleEpollHandler)
+            &mut *(self.handler as *mut ConsoleEpollHandler)
         };
 
         let res = handler.handle_timeout(helper);
 
-        self.console_handler = unsafe {
+        self.handler = unsafe {
             let handler = handler as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1 {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };
@@ -627,22 +644,22 @@ impl EpollHelperHandler for FakeHandler {
     ) -> Result<(), EpollHelperError> {
         let handler = unsafe {
             if mprotect(
-                self.console_handler,
+                self.handler,
                 mem::size_of::<ConsoleEpollHandler>(),
-                PROT_READ | PROT_WRITE | PROT_EXEC,
+                PROT_READ | PROT_WRITE,
             ) == -1
             {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
-            &mut *(self.console_handler as *mut ConsoleEpollHandler)
+            &mut *(self.handler as *mut ConsoleEpollHandler)
         };
 
         let res = handler.event_list(helper, events);
 
-        self.console_handler = unsafe {
+        self.handler = unsafe {
             let handler = handler as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1 {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };
