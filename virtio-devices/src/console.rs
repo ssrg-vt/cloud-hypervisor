@@ -34,7 +34,7 @@ use vmm_sys_util::eventfd::EventFd;
 #[cfg(feature = "mprotect")]
 use std::mem;
 #[cfg(feature = "mprotect")]
-use libc::{mprotect, PROT_NONE, PROT_READ, PROT_WRITE, PROT_EXEC, c_void};
+use libc::{mprotect, PROT_NONE, PROT_READ, PROT_WRITE, c_void};
 
 const QUEUE_SIZE: u16 = 256;
 const NUM_QUEUES: usize = 2;
@@ -243,15 +243,23 @@ impl ConsoleEpollHandler {
         let handler = unsafe {
             let handler = self as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1  {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };
 
         #[cfg(feature = "mprotect")]
-        let mut fake_handler = FakeHandler{console_handler: handler};
+        let mut fake_handler = FakeHandler{handler: handler};
         #[cfg(feature = "mprotect")]
         helper.run(paused, paused_sync, &mut fake_handler)?;
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let handler = self as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
+            }
+        };
 
         Ok(())
     }
@@ -338,26 +346,25 @@ impl EpollHelperHandler for ConsoleEpollHandler {
 
 #[cfg(feature = "mprotect")]
 pub struct FakeHandler {
-    console_handler: *mut c_void,
+    handler: *mut c_void,
 }
 
 #[cfg(feature = "mprotect")]
 impl EpollHelperHandler for FakeHandler {
     fn handle_event(&mut self, helper: &mut EpollHelper, event: &epoll::Event) -> bool {
-        //let mut handler: ConsoleEpollHandler = *rprotect(self.console_handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE);
         let handler = unsafe {
-            if mprotect(self.console_handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE | PROT_EXEC) == -1  {
-                println!("mprotect failed");
+            if mprotect(self.handler, mem::size_of::<ConsoleEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
             }
-            &mut *(self.console_handler as *mut ConsoleEpollHandler)
+            &mut *(self.handler as *mut ConsoleEpollHandler)
         };
 
-        let res: bool = handler.handle_event(helper, event);
+        let res = handler.handle_event(helper, event);
 
-        self.console_handler = unsafe {
+        self.handler = unsafe {
             let handler = handler as *mut _ as *mut c_void;
             if mprotect(handler, mem::size_of::<ConsoleEpollHandler>(), PROT_NONE) == -1  {
-                println!("mprotect failed");
+                error!("mprotect failed");
             }
             handler
         };

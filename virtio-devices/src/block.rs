@@ -42,6 +42,11 @@ use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottabl
 use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
 
+#[cfg(feature = "mprotect")]
+use std::mem;
+#[cfg(feature = "mprotect")]
+use libc::{mprotect, PROT_NONE, PROT_READ, PROT_WRITE, c_void};
+
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
 
@@ -82,6 +87,7 @@ pub struct BlockCounters {
     write_ops: Arc<AtomicU64>,
 }
 
+#[repr (C, align (4096))]
 struct BlockEpollHandler {
     queue_index: u16,
     queue: Queue<GuestMemoryAtomic<GuestMemoryMmap>>,
@@ -280,7 +286,30 @@ impl BlockEpollHandler {
         if let Some(rate_limiter) = &self.rate_limiter {
             helper.add_event(rate_limiter.as_raw_fd(), RATE_LIMITER_EVENT)?;
         }
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        let handler = unsafe {
+            let handler = self as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_NONE) == -1  {
+                error!("mprotect failed");
+            }
+            handler
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut fake_handler = FakeHandler{handler: handler};
+        #[cfg(feature = "mprotect")]
+        helper.run(paused, paused_sync, &mut fake_handler)?;
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let handler = self as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
+            }
+        };
 
         Ok(())
     }
@@ -369,6 +398,35 @@ impl EpollHelperHandler for BlockEpollHandler {
             }
         }
         false
+    }
+}
+
+#[cfg(feature = "mprotect")]
+pub struct FakeHandler {
+    handler: *mut c_void,
+}
+
+#[cfg(feature = "mprotect")]
+impl EpollHelperHandler for FakeHandler {
+    fn handle_event(&mut self, helper: &mut EpollHelper, event: &epoll::Event) -> bool {
+        let handler = unsafe {
+            if mprotect(self.handler, mem::size_of::<BlockEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
+                error!("mprotect failed");
+            }
+            &mut *(self.handler as *mut BlockEpollHandler)
+        };
+
+        let res = handler.handle_event(helper, event);
+
+        self.handler = unsafe {
+            let handler = handler as *mut _ as *mut c_void;
+            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_NONE) == -1  {
+                error!("mprotect failed");
+            }
+            handler
+        };
+
+        res
     }
 }
 
