@@ -47,7 +47,7 @@ use vmm_sys_util::eventfd::EventFd;
 use std::mem;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_void, mprotect, PROT_NONE, PROT_READ, PROT_WRITE};
+use libc::{c_int, c_void, size_t, PROT_EXEC, PROT_READ, PROT_WRITE};
 
 use super::{
     ActivateError, ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError,
@@ -57,6 +57,11 @@ use super::{
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
+
+#[cfg(feature = "mprotect")]
+const PKEY_ALL_ACCESS: size_t = 0;
+#[cfg(feature = "mprotect")]
+const PKEY_DISABLE_ACCESS: size_t = 1;
 
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
@@ -120,6 +125,19 @@ pub enum Error {
 }
 
 pub type Result<T> = result::Result<T, Error>;
+
+#[cfg(feature = "mprotect")]
+unsafe extern "C" {
+    pub fn pkey_free(pkeyu: c_int) -> c_int;
+    pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_mprotect(
+        memory: *mut c_void,
+        size: size_t,
+        rights: c_int,
+        pkeyu: c_int,
+    ) -> c_int;
+}
 
 // latency will be records as microseconds, average latency
 // will be save as scaled value.
@@ -638,6 +656,8 @@ impl BlockEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")]
+        pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
@@ -650,26 +670,24 @@ impl BlockEpollHandler {
         helper.run(paused, paused_sync, self)?;
 
         #[cfg(feature = "mprotect")]
-        let handler = unsafe {
-            let handler = self as *mut _ as *mut c_void;
-            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_NONE) == -1  {
-                error!("mprotect failed");
-            }
-            handler
-        };
+        {
+            let handler = unsafe {
+                let handler = self as *mut _ as *mut c_void;
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<BlockEpollHandler>(),
+                    PROT_READ | PROT_WRITE | PROT_EXEC,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+                &mut *(handler as *mut BlockEpollHandler)
+            };
 
-        #[cfg(feature = "mprotect")]
-        let mut fake_handler = FakeHandler{handler: handler};
-        #[cfg(feature = "mprotect")]
-        helper.run(paused, paused_sync, &mut fake_handler)?;
-
-        #[cfg(feature = "mprotect")]
-        unsafe {
-            let handler = self as *mut _ as *mut c_void;
-            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
-                error!("mprotect failed");
-            }
-        };
+            let mut fake_handler = FakeHandler { handler, pkey };
+            helper.run(paused, paused_sync, &mut fake_handler)?;
+        }
 
         Ok(())
     }
@@ -741,33 +759,31 @@ impl EpollHelperHandler for BlockEpollHandler {
 }
 
 #[cfg(feature = "mprotect")]
-pub struct FakeHandler {
-    handler: *mut c_void,
+pub struct FakeHandler<'a> {
+    handler: &'a mut BlockEpollHandler,
+    pkey: c_int,
 }
 
 #[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeHandler {
+impl EpollHelperHandler for FakeHandler<'_> {
     fn handle_event(
         &mut self,
         helper: &mut EpollHelper,
         event: &epoll::Event,
     ) -> result::Result<(), EpollHelperError> {
-        let handler = unsafe {
-            if mprotect(self.handler, mem::size_of::<BlockEpollHandler>(), PROT_READ | PROT_WRITE) == -1  {
-                error!("mprotect failed");
+        unsafe {
+            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
+                error!("pkey_set all access failed");
             }
-            &mut *(self.handler as *mut BlockEpollHandler)
-        };
+        }
 
-        let res = handler.handle_event(helper, event);
+        let res = self.handler.handle_event(helper, event);
 
-        self.handler = unsafe {
-            let handler = handler as *mut _ as *mut c_void;
-            if mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_NONE) == -1  {
-                error!("mprotect failed");
+        unsafe {
+            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
+                error!("pkey_set disable access failed");
             }
-            handler
-        };
+        }
 
         res
     }
@@ -1223,6 +1239,18 @@ impl VirtioDevice for Block {
             let paused = self.common.paused.clone();
             let paused_sync = self.common.paused_sync.clone();
 
+            #[cfg(feature = "mprotect")]
+            let pkey = {
+                let pkey: i32 = unsafe {
+                    pkey_alloc(0, PKEY_ALL_ACCESS)
+                };
+
+                if pkey == -1 {
+                    error!("pkey_alloc failed");
+                }
+                pkey
+            };
+
             spawn_virtio_thread(
                 &format!("{}_q{}", self.id.clone(), i),
                 &self.seccomp_action,
@@ -1231,7 +1259,29 @@ impl VirtioDevice for Block {
                 &self.exit_evt,
                 self.device_status.clone(),
                 interrupt_cb.clone(),
-                move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+                move || {
+                    let res = handler.run(
+                        &paused,
+                        paused_sync.as_ref().unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        pkey,
+                    );
+
+                    #[cfg(feature = "mprotect")]
+                    {
+                        unsafe {
+                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                                error!("pkey_set all access failed");
+                            }
+
+                            if pkey_free(pkey) == -1 {
+                                error!("pkey_free failed");
+                            }
+                        }
+                    }
+
+                    res
+                },
             )?;
         }
 
