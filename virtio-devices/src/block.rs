@@ -45,7 +45,7 @@ use vmm_sys_util::eventfd::EventFd;
 #[cfg(feature = "mprotect")]
 use std::mem;
 #[cfg(feature = "mprotect")]
-use libc::{PROT_READ, PROT_WRITE, PROT_EXEC,  c_int, size_t};
+use libc::{PROT_READ, PROT_WRITE, c_int, size_t};
 
 #[cfg(feature = "mprotect")]
 const PKEY_ALL_ACCESS :usize = 0;
@@ -307,15 +307,21 @@ impl BlockEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
             let handler = unsafe {
                 let handler = self as *mut _ as usize;
-                if pkey_mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_READ as usize | PROT_WRITE as usize | PROT_EXEC as usize, pkey) == -1  {
+                if pkey_mprotect(handler, mem::size_of::<BlockEpollHandler>(), PROT_READ as usize | PROT_WRITE as usize, pkey) == -1  {
                     error!("pkey_mprotect failed");
                 }
                 &mut *(handler as *mut BlockEpollHandler)
             };
 
-            let mut fake_handler = FakeHandler{handler: handler, pkey};
+            let mut fake_handler = FakeHandler{handler, pkey};
             helper.run(paused, paused_sync, &mut fake_handler)?;
         }
 
@@ -436,6 +442,7 @@ impl EpollHelperHandler for FakeHandler<'_> {
     }
 }
 
+#[repr (C, align (4096))]
 /// Virtio device for exposing block level read/write operations on a host file.
 pub struct Block {
     common: VirtioCommon,
@@ -449,6 +456,8 @@ pub struct Block {
     seccomp_action: SeccompAction,
     rate_limiter_config: Option<RateLimiterConfig>,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Versionize)]
@@ -538,7 +547,23 @@ impl Block {
             config.num_queues = num_queues as u16;
         }
 
-        Ok(Block {
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe {
+                pkey_alloc(0, PKEY_ALL_ACCESS)
+            };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut block: Block;
+        #[cfg(not(feature = "mprotect"))]
+        let block: Block;
+        block  = Block {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Block as u32,
                 avail_features,
@@ -557,7 +582,19 @@ impl Block {
             seccomp_action,
             rate_limiter_config,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let block = &mut block as *mut _ as usize;
+            if pkey_mprotect(block, mem::size_of::<Block>(), PROT_READ as usize | PROT_WRITE as usize, pkey) == -1  {
+                error!("pkey_mprotect failed");
+            }
+        };
+ 
+        Ok(block)
     }
 
     fn state(&self) -> BlockState {
@@ -700,16 +737,7 @@ impl VirtioDevice for Block {
             let paused_sync = self.common.paused_sync.clone();
 
             #[cfg(feature = "mprotect")]
-            let pkey = {
-                let pkey: i32 = unsafe {
-                    pkey_alloc(0, PKEY_ALL_ACCESS)
-                };
-
-                if pkey == -1 {
-                    error!("pkey_alloc failed");
-                }
-                pkey
-            };
+            let pkey = self.pkey;
 
             spawn_virtio_thread(
                 &format!("{}_q{}", self.id.clone(), i),
@@ -729,12 +757,13 @@ impl VirtioDevice for Block {
                     {
                         unsafe {
                             if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                                error!("pkey_set disable access failed");
+                                error!("pkey_set enable access failed");
                             }
- 
+                            /* TODO: 
                             if pkey_free(pkey) == -1 {
                                 error!("pkey_free failed");
                             }
+                            */
                         }
                     }
                 },
