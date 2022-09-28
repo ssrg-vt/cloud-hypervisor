@@ -47,7 +47,7 @@ use vmm_sys_util::eventfd::EventFd;
 use std::mem;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, size_t, PROT_EXEC, PROT_READ, PROT_WRITE};
+use libc::{c_int, c_void, size_t, PROT_READ, PROT_WRITE};
 
 use super::{
     ActivateError, ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError,
@@ -671,12 +671,18 @@ impl BlockEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
             let handler = unsafe {
                 let handler = self as *mut _ as *mut c_void;
                 if pkey_mprotect(
                     handler,
                     mem::size_of::<BlockEpollHandler>(),
-                    PROT_READ | PROT_WRITE | PROT_EXEC,
+                    PROT_READ | PROT_WRITE,
                     pkey,
                 ) == -1
                 {
@@ -790,6 +796,7 @@ impl EpollHelperHandler for FakeHandler<'_> {
 }
 
 /// Virtio device for exposing block level read/write operations on a host file.
+#[repr(C, align(4096))]
 pub struct Block {
     common: VirtioCommon,
     id: String,
@@ -807,6 +814,8 @@ pub struct Block {
     disable_sector0_writes: bool,
     lock_granularity_choice: LockGranularityChoice,
     device_status: Arc<AtomicU8>,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -945,7 +954,23 @@ impl Block {
             .map_or_else(|| build_serial(&disk_path), Vec::from)
             .into_boxed_slice();
 
-        Ok(Block {
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe {
+                pkey_alloc(0, PKEY_ALL_ACCESS)
+            };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut block: Block;
+        #[cfg(not(feature = "mprotect"))]
+        let block: Block;
+        block  = Block {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Block as u32,
                 avail_features,
@@ -971,7 +996,25 @@ impl Block {
             disable_sector0_writes,
             lock_granularity_choice: lock_granularity,
             device_status: Arc::new(AtomicU8::new(0)),
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let block_ptr = &mut block as *mut _ as *mut c_void;
+            if pkey_mprotect(
+                block_ptr,
+                mem::size_of::<Block>(),
+                PROT_READ | PROT_WRITE,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(block)
     }
 
     fn read_only(&self) -> bool {
@@ -1240,16 +1283,7 @@ impl VirtioDevice for Block {
             let paused_sync = self.common.paused_sync.clone();
 
             #[cfg(feature = "mprotect")]
-            let pkey = {
-                let pkey: i32 = unsafe {
-                    pkey_alloc(0, PKEY_ALL_ACCESS)
-                };
-
-                if pkey == -1 {
-                    error!("pkey_alloc failed");
-                }
-                pkey
-            };
+            let pkey = self.pkey;
 
             spawn_virtio_thread(
                 &format!("{}_q{}", self.id.clone(), i),
@@ -1274,9 +1308,7 @@ impl VirtioDevice for Block {
                                 error!("pkey_set all access failed");
                             }
 
-                            if pkey_free(pkey) == -1 {
-                                error!("pkey_free failed");
-                            }
+                            // The pkey is stored on Block and shared by all queue workers.
                         }
                     }
 
