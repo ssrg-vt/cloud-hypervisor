@@ -47,7 +47,7 @@ use vmm_sys_util::eventfd::EventFd;
 use std::mem;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, size_t, PROT_READ, PROT_WRITE};
+use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
 
 use super::{
     ActivateError, ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError,
@@ -59,9 +59,7 @@ use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
 #[cfg(feature = "mprotect")]
-const PKEY_ALL_ACCESS: size_t = 0;
-#[cfg(feature = "mprotect")]
-const PKEY_DISABLE_ACCESS: size_t = 1;
+use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
 
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
@@ -125,19 +123,6 @@ pub enum Error {
 }
 
 pub type Result<T> = result::Result<T, Error>;
-
-#[cfg(feature = "mprotect")]
-unsafe extern "C" {
-    pub fn pkey_free(pkeyu: c_int) -> c_int;
-    pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
-    pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
-    pub fn pkey_mprotect(
-        memory: *mut c_void,
-        size: size_t,
-        rights: c_int,
-        pkeyu: c_int,
-    ) -> c_int;
-}
 
 // latency will be records as microseconds, average latency
 // will be save as scaled value.

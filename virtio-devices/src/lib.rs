@@ -39,6 +39,14 @@ use vm_memory::bitmap::AtomicBitmap;
 use vm_memory::{GuestAddress, GuestMemory};
 use vm_virtio::VirtioDeviceType;
 
+#[cfg(feature = "mprotect")]
+use libc::{c_int, c_void, size_t};
+
+#[cfg(feature = "mprotect")]
+const PKEY_ALL_ACCESS: size_t = 0;
+#[cfg(feature = "mprotect")]
+const PKEY_DISABLE_ACCESS: size_t = 1;
+
 pub use self::balloon::Balloon;
 pub use self::block::{Block, BlockState};
 pub use self::console::{Console, ConsoleResizer, Endpoint};
@@ -191,4 +199,17 @@ pub fn get_host_address_range<M: GuestMemory + ?Sized>(
     }
     let slice = mem.get_slice(addr, size).ok()?;
     Some(slice.ptr_guard_mut().as_ptr())
+}
+
+#[cfg(feature = "mprotect")]
+unsafe extern "C" {
+    pub fn pkey_free(pkeyu: c_int) -> c_int;
+    pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_mprotect(
+        memory: *mut c_void,
+        size: size_t,
+        rights: c_int,
+        pkeyu: c_int,
+    ) -> c_int;
 }
