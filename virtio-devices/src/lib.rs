@@ -55,6 +55,14 @@ pub use self::watchdog::*;
 use vm_memory::{bitmap::AtomicBitmap, GuestAddress, GuestMemory};
 use vm_virtio::VirtioDeviceType;
 
+#[cfg(feature = "mprotect")]
+use libc::{c_int, size_t};
+
+#[cfg(feature = "mprotect")]
+const PKEY_ALL_ACCESS :usize = 0;
+#[cfg(feature = "mprotect")]
+const PKEY_DISABLE_ACCESS :usize = 1;
+
 type GuestMemoryMmap = vm_memory::GuestMemoryMmap<AtomicBitmap>;
 type GuestRegionMmap = vm_memory::GuestRegionMmap<AtomicBitmap>;
 type MmapRegion = vm_memory::MmapRegion<AtomicBitmap>;
@@ -169,4 +177,13 @@ pub fn get_host_address_range<M: GuestMemory>(
     } else {
         None
     }
+}
+
+#[cfg(feature = "mprotect")]
+extern "C" {
+    pub fn pkey_free(pkeyu: c_int) -> c_int;
+    pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
+    pub fn pkey_mprotect(memory: size_t, size: size_t, rights: size_t, pkeyu: c_int) -> c_int;
+    pub fn mprotect(memory: size_t, size: size_t, rights: size_t) -> c_int;
 }

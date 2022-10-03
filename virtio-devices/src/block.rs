@@ -14,6 +14,10 @@ use super::{
     RateLimiterConfig, VirtioCommon, VirtioDevice, VirtioDeviceType, VirtioInterruptType,
     EPOLL_HELPER_EVENT_LAST,
 };
+
+#[cfg(feature = "mprotect")]
+use super::{pkey_free, pkey_set, pkey_alloc, pkey_mprotect, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::GuestMemoryMmap;
@@ -45,12 +49,7 @@ use vmm_sys_util::eventfd::EventFd;
 #[cfg(feature = "mprotect")]
 use std::mem;
 #[cfg(feature = "mprotect")]
-use libc::{PROT_READ, PROT_WRITE, c_int, size_t};
-
-#[cfg(feature = "mprotect")]
-const PKEY_ALL_ACCESS :usize = 0;
-#[cfg(feature = "mprotect")]
-const PKEY_DISABLE_ACCESS :usize = 1;
+use libc::{PROT_READ, PROT_WRITE, c_int};
 
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
@@ -83,15 +82,6 @@ pub enum Error {
 }
 
 pub type Result<T> = result::Result<T, Error>;
-
-#[cfg(feature = "mprotect")]
-extern "C" {
-    pub fn pkey_free(pkeyu: c_int) -> c_int;
-    pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
-    pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
-    pub fn pkey_mprotect(memory: size_t, size: size_t, rights: size_t, pkeyu: c_int) -> c_int;
-    pub fn mprotect(memory: size_t, size: size_t, rights: size_t) -> c_int;
-}
 
 #[derive(Default, Clone)]
 pub struct BlockCounters {
