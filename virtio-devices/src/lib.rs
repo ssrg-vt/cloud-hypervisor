@@ -59,9 +59,9 @@ use vm_virtio::VirtioDeviceType;
 use libc::{c_int, size_t};
 
 #[cfg(feature = "mprotect")]
-const PKEY_ALL_ACCESS :usize = 0;
+const PKEY_ALL_ACCESS: usize = 0;
 #[cfg(feature = "mprotect")]
-const PKEY_DISABLE_ACCESS :usize = 1;
+const PKEY_DISABLE_ACCESS: usize = 1;
 
 type GuestMemoryMmap = vm_memory::GuestMemoryMmap<AtomicBitmap>;
 type GuestRegionMmap = vm_memory::GuestRegionMmap<AtomicBitmap>;

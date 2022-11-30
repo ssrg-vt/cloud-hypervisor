@@ -22,9 +22,7 @@ use std::mem::size_of;
 use std::result;
 use std::sync::Arc;
 use thiserror::Error;
-use vm_memory::{
-    Address, Bytes, GuestAddress, GuestMemory, GuestMemoryError,
-};
+use vm_memory::{Address, Bytes, GuestAddress, GuestMemory, GuestMemoryError};
 
 use crate::GuestMemoryMmap;
 use arch::layout::{BOOT_GDT_START, BOOT_IDT_START};
@@ -233,7 +231,7 @@ impl Multiboot {
             mem_kernel_offset = mbh.load_addr;
             let kernel_text_offset = header_start - (mbh.header_addr - mbh.load_addr);
 
-            let text_and_data_size:u32 = if mbh.load_end_addr == 0 {
+            let text_and_data_size: u32 = if mbh.load_end_addr == 0 {
                 if (image_size as u32) < kernel_text_offset {
                     return Err(Error::InvalidKernelImageSize);
                 }

@@ -13,7 +13,9 @@ use super::{
 };
 
 #[cfg(feature = "mprotect")]
-use super::{pkey_free, pkey_set, pkey_alloc, pkey_mprotect, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+use super::{
+    pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS,
+};
 
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
@@ -47,17 +49,15 @@ use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(feature = "mprotect")]
-use std::mem;
+use libc::{c_int, PROT_READ, PROT_WRITE};
 #[cfg(feature = "mprotect")]
-use libc::{PROT_READ, PROT_WRITE, c_int};
-
-
+use std::mem;
 
 /// Control queue
 // Event available on the control queue.
 const CTRL_QUEUE_EVENT: u16 = EPOLL_HELPER_EVENT_LAST + 1;
 
-#[repr (C, align (4096))]
+#[repr(C, align(4096))]
 pub struct NetCtrlEpollHandler {
     pub kill_evt: EventFd,
     pub pause_evt: EventFd,
@@ -83,8 +83,7 @@ impl NetCtrlEpollHandler {
         &mut self,
         paused: Arc<AtomicBool>,
         paused_sync: Arc<Barrier>,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> std::result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), CTRL_QUEUE_EVENT)?;
@@ -101,13 +100,19 @@ impl NetCtrlEpollHandler {
 
             let handler = unsafe {
                 let handler = self as *mut _ as usize;
-                if pkey_mprotect(handler, mem::size_of::<NetCtrlEpollHandler>(), PROT_READ as usize | PROT_WRITE as usize, pkey) == -1  {
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<NetCtrlEpollHandler>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
                     error!("pkey_mprotect failed");
                 }
                 &mut *(handler as *mut NetCtrlEpollHandler)
             };
 
-            let mut fake_handler = FakeCtrlHandler{handler, pkey};
+            let mut fake_handler = FakeCtrlHandler { handler, pkey };
             helper.run(paused, paused_sync, &mut fake_handler)?;
         }
 
@@ -211,7 +216,7 @@ pub enum Error {
 
 pub type Result<T> = result::Result<T, Error>;
 
-#[repr (C, align (4096))]
+#[repr(C, align(4096))]
 struct NetEpollHandler {
     net: NetQueuePair,
     interrupt_cb: Arc<dyn VirtioInterrupt>,
@@ -314,8 +319,7 @@ impl NetEpollHandler {
         &mut self,
         paused: Arc<AtomicBool>,
         paused_sync: Arc<Barrier>,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt_pair[0].as_raw_fd(), RX_QUEUE_EVENT)?;
@@ -357,13 +361,19 @@ impl NetEpollHandler {
 
             let handler = unsafe {
                 let handler = self as *mut _ as usize;
-                if pkey_mprotect(handler, mem::size_of::<NetEpollHandler>(), PROT_READ as usize | PROT_WRITE as usize, pkey) == -1  {
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<NetEpollHandler>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
                     error!("pkey_mprotect failed");
                 }
                 &mut *(handler as *mut NetEpollHandler)
             };
 
-            let mut fake_handler = FakeHandler{handler, pkey};
+            let mut fake_handler = FakeHandler { handler, pkey };
             helper.run(paused, paused_sync, &mut fake_handler)?;
         }
 
@@ -492,7 +502,7 @@ impl EpollHelperHandler for FakeHandler<'_> {
     }
 }
 
-#[repr (C, align (4096))]
+#[repr(C, align(4096))]
 pub struct Net {
     common: VirtioCommon,
     id: String,
@@ -505,7 +515,6 @@ pub struct Net {
     exit_evt: EventFd,
     #[cfg(feature = "mprotect")]
     pkey: i32,
- 
 }
 
 #[derive(Versionize)]
@@ -562,9 +571,7 @@ impl Net {
 
         #[cfg(feature = "mprotect")]
         let pkey = {
-            let pkey: i32 = unsafe {
-                pkey_alloc(0, PKEY_ALL_ACCESS)
-            };
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
 
             if pkey == -1 {
                 error!("pkey_alloc failed");
@@ -600,11 +607,17 @@ impl Net {
         #[cfg(feature = "mprotect")]
         unsafe {
             let net = &mut net as *mut _ as usize;
-            if pkey_mprotect(net, mem::size_of::<Net>(), PROT_READ as usize | PROT_WRITE as usize, pkey) == -1  {
+            if pkey_mprotect(
+                net,
+                mem::size_of::<Net>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
                 error!("pkey_mprotect failed");
             }
         };
-        
+
         Ok(net)
     }
 
@@ -774,9 +787,11 @@ impl VirtioDevice for Net {
                 &mut epoll_threads,
                 &self.exit_evt,
                 move || {
-                    if let Err(e) = ctrl_handler.run_ctrl(paused, paused_sync.unwrap(),
-                    #[cfg(feature = "mprotect")]
-                        pkey
+                    if let Err(e) = ctrl_handler.run_ctrl(
+                        paused,
+                        paused_sync.unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        pkey,
                     ) {
                         error!("Error running worker: {:?}", e);
                     };
@@ -787,7 +802,7 @@ impl VirtioDevice for Net {
                             if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
                                 error!("pkey_set enable access failed");
                             }
-                            /* TODO: 
+                            /* TODO:
                             if pkey_free(pkey) == -1 {
                                 error!("pkey_free failed");
                             }
@@ -869,9 +884,11 @@ impl VirtioDevice for Net {
                 &mut epoll_threads,
                 &self.exit_evt,
                 move || {
-                    if let Err(e) = handler.run(paused, paused_sync.unwrap(),
+                    if let Err(e) = handler.run(
+                        paused,
+                        paused_sync.unwrap(),
                         #[cfg(feature = "mprotect")]
-                        pkey
+                        pkey,
                     ) {
                         error!("Error running worker: {:?}", e);
                     };
@@ -882,7 +899,7 @@ impl VirtioDevice for Net {
                             if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
                                 error!("pkey_set enable access failed");
                             }
-                            /* TODO: 
+                            /* TODO:
                             if pkey_free(pkey) == -1 {
                                 error!("pkey_free failed");
                             }

@@ -315,9 +315,11 @@ impl VirtioDevice for Net {
                 &mut epoll_threads,
                 &self.exit_evt,
                 move || {
-                    if let Err(e) = ctrl_handler.run_ctrl(paused, paused_sync.unwrap(), 
+                    if let Err(e) = ctrl_handler.run_ctrl(
+                        paused,
+                        paused_sync.unwrap(),
                         #[cfg(feature = "mprotect")]
-                        0
+                        0,
                     ) {
                         error!("Error running worker: {:?}", e);
                     }
