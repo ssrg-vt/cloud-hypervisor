@@ -18,6 +18,12 @@ use crate::{
     VirtioDeviceType, VirtioInterrupt, VirtioInterruptType, EPOLL_HELPER_EVENT_LAST,
     VIRTIO_F_VERSION_1,
 };
+
+#[cfg(feature = "mprotect")]
+use super::{
+    pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS,
+};
+
 use libc::EFD_NONBLOCK;
 use seccompiler::SeccompAction;
 use std::io;
@@ -39,6 +45,11 @@ use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, VersionMapped,
 };
 use vmm_sys_util::eventfd::EventFd;
+
+#[cfg(feature = "mprotect")]
+use libc::{c_int, PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
 
 const QUEUE_SIZE: u16 = 128;
 const REPORTING_QUEUE_SIZE: u16 = 32;
@@ -160,6 +171,7 @@ impl VirtioBalloonResize {
     }
 }
 
+#[repr(C, align(4096))]
 struct BalloonEpollHandler {
     config: Arc<Mutex<VirtioBalloonConfig>>,
     resize_receiver: VirtioBalloonResizeReceiver,
@@ -320,6 +332,7 @@ impl BalloonEpollHandler {
         &mut self,
         paused: Arc<AtomicBool>,
         paused_sync: Arc<Barrier>,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.resize_receiver.evt.as_raw_fd(), RESIZE_EVENT)?;
@@ -328,7 +341,34 @@ impl BalloonEpollHandler {
         if let Some(reporting_queue_evt) = self.reporting_queue_evt.as_ref() {
             helper.add_event(reporting_queue_evt.as_raw_fd(), REPORTING_QUEUE_EVENT)?;
         }
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
+            let handler = unsafe {
+                let handler = self as *mut _ as usize;
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<BalloonEpollHandler>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+                &mut *(handler as *mut BalloonEpollHandler)
+            };
+
+            let mut fake_handler = FakeHandler { handler, pkey };
+            helper.run(paused, paused_sync, &mut fake_handler)?;
+        }
 
         Ok(())
     }
@@ -409,6 +449,33 @@ impl EpollHelperHandler for BalloonEpollHandler {
     }
 }
 
+#[cfg(feature = "mprotect")]
+pub struct FakeHandler<'a> {
+    handler: &'a mut BalloonEpollHandler,
+    pkey: c_int,
+}
+
+#[cfg(feature = "mprotect")]
+impl EpollHelperHandler for FakeHandler<'_> {
+    fn handle_event(&mut self, helper: &mut EpollHelper, event: &epoll::Event) -> bool {
+        unsafe {
+            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
+                error!("pkey_set all access failed");
+            }
+        }
+
+        let res = self.handler.handle_event(helper, event);
+
+        unsafe {
+            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
+                error!("pkey_set disable access failed");
+            }
+        }
+
+        res
+    }
+}
+
 #[derive(Versionize)]
 pub struct BalloonState {
     pub avail_features: u64,
@@ -419,6 +486,7 @@ pub struct BalloonState {
 impl VersionMapped for BalloonState {}
 
 // Virtio device for exposing entropy to the guest OS through virtio.
+#[repr(C, align(4096))]
 pub struct Balloon {
     common: VirtioCommon,
     id: String,
@@ -426,6 +494,8 @@ pub struct Balloon {
     config: Arc<Mutex<VirtioBalloonConfig>>,
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Balloon {
@@ -453,7 +523,22 @@ impl Balloon {
             ..Default::default()
         };
 
-        Ok(Balloon {
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut ballon: Balloon;
+        #[cfg(not(feature = "mprotect"))]
+        let ballon: Balloon;
+
+        ballon = Balloon {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Balloon as u32,
                 avail_features,
@@ -467,7 +552,25 @@ impl Balloon {
             config: Arc::new(Mutex::new(config)),
             seccomp_action,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let ballon = &mut ballon as *mut _ as usize;
+            if pkey_mprotect(
+                ballon,
+                mem::size_of::<Balloon>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(ballon)
     }
 
     pub fn resize(&self, size: u64) -> Result<(), Error> {
@@ -576,6 +679,9 @@ impl VirtioDevice for Balloon {
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
 
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -583,8 +689,27 @@ impl VirtioDevice for Balloon {
             &mut epoll_threads,
             &self.exit_evt,
             move || {
-                if let Err(e) = handler.run(paused, paused_sync.unwrap()) {
+                if let Err(e) = handler.run(
+                    paused,
+                    paused_sync.unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                ) {
                     error!("Error running worker: {:?}", e);
+                };
+
+                #[cfg(feature = "mprotect")]
+                {
+                    unsafe {
+                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                            error!("pkey_set enable access failed");
+                        }
+                        /* TODO:
+                        if pkey_free(pkey) == -1 {
+                            error!("pkey_free failed");
+                        }
+                        */
+                    }
                 }
             },
         )?;
