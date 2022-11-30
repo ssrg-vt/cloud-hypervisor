@@ -45,6 +45,14 @@ use crate::{
     VirtioDeviceType, VirtioInterrupt, VirtioInterruptType,
 };
 
+#[cfg(feature = "mprotect")]
+use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
+
+#[cfg(feature = "mprotect")]
+use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+
 const QUEUE_SIZE: u16 = 128;
 const REPORTING_QUEUE_SIZE: u16 = 32;
 const MIN_NUM_QUEUES: usize = 2;
@@ -147,6 +155,7 @@ const CONFIG_ACTUAL_SIZE: usize = 4;
 // SAFETY: it only has data and has no implicit padding.
 unsafe impl ByteValued for VirtioBalloonConfig {}
 
+#[repr(C, align(4096))]
 struct BalloonEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     queues: Vec<Queue>,
@@ -404,6 +413,8 @@ impl BalloonEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")]
+        pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.inflate_queue_evt.as_raw_fd(), INFLATE_QUEUE_EVENT)?;
@@ -411,7 +422,34 @@ impl BalloonEpollHandler {
         if let Some(reporting_queue_evt) = self.reporting_queue_evt.as_ref() {
             helper.add_event(reporting_queue_evt.as_raw_fd(), REPORTING_QUEUE_EVENT)?;
         }
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
+            let handler = unsafe {
+                let handler = self as *mut _ as *mut c_void;
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<BalloonEpollHandler>(),
+                    PROT_READ | PROT_WRITE,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+                &mut *(handler as *mut BalloonEpollHandler)
+            };
+
+            let mut fake_handler = FakeHandler { handler, pkey };
+            helper.run(paused, paused_sync, &mut fake_handler)?;
+        }
 
         Ok(())
     }
@@ -478,6 +516,37 @@ impl EpollHelperHandler for BalloonEpollHandler {
     }
 }
 
+#[cfg(feature = "mprotect")]
+pub struct FakeHandler<'a> {
+    handler: &'a mut BalloonEpollHandler,
+    pkey: c_int,
+}
+
+#[cfg(feature = "mprotect")]
+impl EpollHelperHandler for FakeHandler<'_> {
+    fn handle_event(
+        &mut self,
+        helper: &mut EpollHelper,
+        event: &epoll::Event,
+    ) -> result::Result<(), EpollHelperError> {
+        unsafe {
+            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
+                error!("pkey_set all access failed");
+            }
+        }
+
+        let res = self.handler.handle_event(helper, event);
+
+        unsafe {
+            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
+                error!("pkey_set disable access failed");
+            }
+        }
+
+        res
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct BalloonState {
     pub avail_features: u64,
@@ -486,12 +555,15 @@ pub struct BalloonState {
 }
 
 // Virtio device for managing guest memory through a balloon.
+#[repr(C, align(4096))]
 pub struct Balloon {
     common: VirtioCommon,
     id: String,
     config: VirtioBalloonConfig,
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Balloon {
@@ -541,7 +613,22 @@ impl Balloon {
             queue_sizes.push(REPORTING_QUEUE_SIZE);
         }
 
-        Ok(Balloon {
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut ballon: Balloon;
+        #[cfg(not(feature = "mprotect"))]
+        let ballon: Balloon;
+
+        ballon = Balloon {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Balloon as u32,
                 avail_features,
@@ -556,7 +643,25 @@ impl Balloon {
             config,
             seccomp_action,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let ballon = &mut ballon as *mut _ as *mut c_void;
+            if pkey_mprotect(
+                ballon,
+                mem::size_of::<Balloon>(),
+                PROT_READ | PROT_WRITE,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(ballon)
     }
 
     pub fn resize(&mut self, size: u64) -> Result<(), Error> {
@@ -692,6 +797,9 @@ impl VirtioDevice for Balloon {
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
 
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -700,7 +808,25 @@ impl VirtioDevice for Balloon {
             &self.exit_evt,
             device_status.clone(),
             interrupt_cb.clone(),
-            move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+            move || {
+                let res = handler.run(
+                    &paused,
+                    paused_sync.as_ref().unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                );
+
+                #[cfg(feature = "mprotect")]
+                {
+                    unsafe {
+                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                            error!("pkey_set all access failed");
+                        }
+                    }
+                }
+
+                res
+            },
         )?;
         self.common.epoll_threads = Some(epoll_threads);
 
