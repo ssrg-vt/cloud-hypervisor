@@ -12,6 +12,12 @@ use super::{
     UserspaceMapping, VirtioCommon, VirtioDevice, VirtioDeviceType, EPOLL_HELPER_EVENT_LAST,
     VIRTIO_F_IOMMU_PLATFORM, VIRTIO_F_VERSION_1,
 };
+
+#[cfg(feature = "mprotect")]
+use super::{
+    pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS,
+};
+
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, MmapRegion};
@@ -36,6 +42,11 @@ use vm_migration::VersionMapped;
 use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
+
+#[cfg(feature = "mprotect")]
+use libc::{c_int, PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
 
 const QUEUE_SIZE: u16 = 256;
 const QUEUE_SIZES: &[u16] = &[QUEUE_SIZE];
@@ -164,6 +175,7 @@ impl Request {
     }
 }
 
+#[repr(C, align(4096))]
 struct PmemEpollHandler {
     queue: Queue<GuestMemoryAtomic<GuestMemoryMmap>>,
     disk: File,
@@ -232,10 +244,39 @@ impl PmemEpollHandler {
         &mut self,
         paused: Arc<AtomicBool>,
         paused_sync: Arc<Barrier>,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
+
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
+            let handler = unsafe {
+                let handler = self as *mut _ as usize;
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<PmemEpollHandler>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+                &mut *(handler as *mut PmemEpollHandler)
+            };
+
+            let mut fake_handler = FakeHandler { handler, pkey };
+            helper.run(paused, paused_sync, &mut fake_handler)?;
+        }
 
         Ok(())
     }
@@ -265,6 +306,34 @@ impl EpollHelperHandler for PmemEpollHandler {
     }
 }
 
+#[cfg(feature = "mprotect")]
+pub struct FakeHandler<'a> {
+    handler: &'a mut PmemEpollHandler,
+    pkey: c_int,
+}
+
+#[cfg(feature = "mprotect")]
+impl EpollHelperHandler for FakeHandler<'_> {
+    fn handle_event(&mut self, helper: &mut EpollHelper, event: &epoll::Event) -> bool {
+        unsafe {
+            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
+                error!("pkey_set all access failed");
+            }
+        }
+
+        let res = self.handler.handle_event(helper, event);
+
+        unsafe {
+            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
+                error!("pkey_set disable access failed");
+            }
+        }
+
+        res
+    }
+}
+
+#[repr(C, align(4096))]
 pub struct Pmem {
     common: VirtioCommon,
     id: String,
@@ -273,7 +342,8 @@ pub struct Pmem {
     mapping: UserspaceMapping,
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
-
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
     // Hold ownership of the memory that is allocated for the device
     // which will be automatically dropped when the device is dropped
     _region: MmapRegion,
@@ -311,7 +381,22 @@ impl Pmem {
             avail_features |= 1u64 << VIRTIO_F_IOMMU_PLATFORM;
         }
 
-        Ok(Pmem {
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut pmem: Pmem;
+        #[cfg(not(feature = "mprotect"))]
+        let pmem: Pmem;
+
+        pmem = Pmem {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Pmem as u32,
                 queue_sizes: QUEUE_SIZES.to_vec(),
@@ -325,9 +410,27 @@ impl Pmem {
             config,
             mapping,
             seccomp_action,
-            _region,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+            _region,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let pmem = &mut pmem as *mut _ as usize;
+            if pkey_mprotect(
+                pmem,
+                mem::size_of::<Pmem>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(pmem)
     }
 
     fn state(&self) -> PmemState {
@@ -403,6 +506,9 @@ impl VirtioDevice for Pmem {
             let paused_sync = self.common.paused_sync.clone();
             let mut epoll_threads = Vec::new();
 
+            #[cfg(feature = "mprotect")]
+            let pkey = self.pkey;
+
             spawn_virtio_thread(
                 &self.id,
                 &self.seccomp_action,
@@ -410,8 +516,27 @@ impl VirtioDevice for Pmem {
                 &mut epoll_threads,
                 &self.exit_evt,
                 move || {
-                    if let Err(e) = handler.run(paused, paused_sync.unwrap()) {
+                    if let Err(e) = handler.run(
+                        paused,
+                        paused_sync.unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        pkey,
+                    ) {
                         error!("Error running worker: {:?}", e);
+                    }
+
+                    #[cfg(feature = "mprotect")]
+                    {
+                        unsafe {
+                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                                error!("pkey_set enable access failed");
+                            }
+                            /* TODO:
+                            if pkey_free(pkey) == -1 {
+                                error!("pkey_free failed");
+                            }
+                            */
+                        }
                     }
                 },
             )?;
