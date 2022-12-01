@@ -1,5 +1,7 @@
 // Copyright 2019 Intel Corporation. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
+#[cfg(feature = "mprotect")]
+use super::{pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS};
 
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
@@ -35,6 +37,11 @@ use vm_migration::{
 };
 use vmm_sys_util::eventfd::EventFd;
 
+#[cfg(feature = "mprotect")]
+use libc::{PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
+
 const DEFAULT_QUEUE_NUMBER: usize = 2;
 
 #[derive(Versionize)]
@@ -51,6 +58,7 @@ impl VersionMapped for State {}
 struct SlaveReqHandler {}
 impl VhostUserMasterReqHandler for SlaveReqHandler {}
 
+#[repr(C, align(4096))]
 pub struct Net {
     common: VirtioCommon,
     vu_common: VhostUserCommon,
@@ -62,6 +70,8 @@ pub struct Net {
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
     iommu: bool,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Net {
@@ -79,12 +89,27 @@ impl Net {
     ) -> Result<Net> {
         let mut num_queues = vu_cfg.num_queues;
 
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut net: Net;
+        #[cfg(not(feature = "mprotect"))]
+        let net: Net;
+
         if restoring {
             // We need 'queue_sizes' to report a number of queues that will be
             // enough to handle all the potential queues. Including the control
             // queue (with +1) will guarantee that. VirtioPciDevice::new() will
             // create the actual queues based on this information.
-            return Ok(Net {
+            net = Net {
                 common: VirtioCommon {
                     device_type: VirtioDeviceType::Net as u32,
                     queue_sizes: vec![vu_cfg.queue_size; num_queues + 1],
@@ -106,7 +131,25 @@ impl Net {
                 seccomp_action,
                 exit_evt,
                 iommu,
-            });
+                #[cfg(feature = "mprotect")]
+                pkey,
+            };
+
+            #[cfg(feature = "mprotect")]
+            unsafe {
+                let net = &mut net as *mut _ as usize;
+                if pkey_mprotect(
+                    net,
+                    mem::size_of::<Net>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+            };
+
+            return Ok(net);
         }
 
         // Filling device and vring features VMM supports.
@@ -167,7 +210,7 @@ impl Net {
         // the guest, even if it hasn't been negotiated with the backend.
         acked_features |= 1 << VIRTIO_NET_F_MAC;
 
-        Ok(Net {
+        net = Net {
             id,
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Net as u32,
@@ -197,7 +240,25 @@ impl Net {
             seccomp_action,
             exit_evt,
             iommu,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let net = &mut net as *mut _ as usize;
+            if pkey_mprotect(
+                net,
+                mem::size_of::<Net>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(net)
     }
 
     fn state(&self) -> State {
@@ -280,6 +341,10 @@ impl VirtioDevice for Net {
 
         let num_queues = queues.len();
         let event_idx = self.common.feature_acked(VIRTIO_RING_F_EVENT_IDX.into());
+
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         if self.common.feature_acked(VIRTIO_NET_F_CTRL_VQ.into()) && num_queues % 2 != 0 {
             let ctrl_queue_index = num_queues - 1;
             let mut ctrl_queue = queues.remove(ctrl_queue_index);
@@ -308,6 +373,7 @@ impl VirtioDevice for Net {
             let paused_sync = self.common.paused_sync.clone();
 
             let mut epoll_threads = Vec::new();
+
             spawn_virtio_thread(
                 &format!("{}_ctrl", &self.id),
                 &self.seccomp_action,
@@ -319,9 +385,23 @@ impl VirtioDevice for Net {
                         paused,
                         paused_sync.unwrap(),
                         #[cfg(feature = "mprotect")]
-                        0,
+                        pkey,
                     ) {
                         error!("Error running worker: {:?}", e);
+                    };
+
+                    #[cfg(feature = "mprotect")]
+                    {
+                        unsafe {
+                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                                error!("pkey_set enable access failed");
+                            }
+                            /* TODO:
+                            if pkey_free(pkey) == -1 {
+                                error!("pkey_free failed");
+                            }
+                            */
+                        }
                     }
                 },
             )?;
@@ -360,8 +440,27 @@ impl VirtioDevice for Net {
             &mut epoll_threads,
             &self.exit_evt,
             move || {
-                if let Err(e) = handler.run(paused, paused_sync.unwrap()) {
+                if let Err(e) = handler.run(
+                    paused,
+                    paused_sync.unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                ) {
                     error!("Error running worker: {:?}", e);
+                };
+
+                #[cfg(feature = "mprotect")]
+                {
+                    unsafe {
+                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                            error!("pkey_set enable access failed");
+                        }
+                        /* TODO:
+                        if pkey_free(pkey) == -1 {
+                            error!("pkey_free failed");
+                        }
+                        */
+                    }
                 }
             },
         )?;

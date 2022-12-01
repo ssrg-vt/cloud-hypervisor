@@ -3,6 +3,10 @@
 
 use super::vu_common_ctrl::VhostUserHandle;
 use super::{Error, Result, DEFAULT_VIRTIO_FEATURES};
+
+#[cfg(feature = "mprotect")]
+use super::{pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS};
+
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::vhost_user::VhostUserCommon;
@@ -36,6 +40,11 @@ use vm_migration::{
     Transportable, VersionMapped,
 };
 use vmm_sys_util::eventfd::EventFd;
+
+#[cfg(feature = "mprotect")]
+use libc::{PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
 
 const NUM_QUEUE_OFFSET: usize = 1;
 const DEFAULT_QUEUE_NUMBER: usize = 2;
@@ -288,6 +297,7 @@ impl Default for VirtioFsConfig {
 
 unsafe impl ByteValued for VirtioFsConfig {}
 
+#[repr(C, align(4096))]
 pub struct Fs {
     common: VirtioCommon,
     vu_common: VhostUserCommon,
@@ -302,6 +312,8 @@ pub struct Fs {
     epoll_thread: Option<thread::JoinHandle<()>>,
     exit_evt: EventFd,
     iommu: bool,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Fs {
@@ -321,6 +333,21 @@ impl Fs {
     ) -> Result<Fs> {
         let mut slave_req_support = false;
 
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut fs: Fs;
+        #[cfg(not(feature = "mprotect"))]
+        let fs: Fs;
+
         // Calculate the actual number of queues needed.
         let num_queues = NUM_QUEUE_OFFSET + req_num_queues;
 
@@ -328,7 +355,7 @@ impl Fs {
             // We need 'queue_sizes' to report a number of queues that will be
             // enough to handle all the potential queues. VirtioPciDevice::new()
             // will create the actual queues based on this information.
-            return Ok(Fs {
+            fs = Fs {
                 common: VirtioCommon {
                     device_type: VirtioDeviceType::Fs as u32,
                     queue_sizes: vec![queue_size; num_queues],
@@ -350,7 +377,25 @@ impl Fs {
                 epoll_thread: None,
                 exit_evt,
                 iommu,
-            });
+                #[cfg(feature = "mprotect")]
+                pkey,
+            };
+
+            #[cfg(feature = "mprotect")]
+            unsafe {
+                let fs = &mut fs as *mut _ as usize;
+                if pkey_mprotect(
+                    fs,
+                    mem::size_of::<Fs>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+            };
+
+            return Ok(fs);
         }
 
         // Connect to the vhost-user socket.
@@ -402,7 +447,7 @@ impl Fs {
         config.tag[..tag_bytes_vec.len()].copy_from_slice(tag_bytes_vec.as_slice());
         config.num_request_queues = req_num_queues as u32;
 
-        Ok(Fs {
+        fs = Fs {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Fs as u32,
                 avail_features: acked_features,
@@ -432,7 +477,25 @@ impl Fs {
             epoll_thread: None,
             exit_evt,
             iommu,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let fs = &mut fs as *mut _ as usize;
+            if pkey_mprotect(
+                fs,
+                mem::size_of::<Fs>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(fs)
     }
 
     fn state(&self) -> State {
@@ -559,6 +622,10 @@ impl VirtioDevice for Fs {
         let paused_sync = self.common.paused_sync.clone();
 
         let mut epoll_threads = Vec::new();
+
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -566,8 +633,27 @@ impl VirtioDevice for Fs {
             &mut epoll_threads,
             &self.exit_evt,
             move || {
-                if let Err(e) = handler.run(paused, paused_sync.unwrap()) {
+                if let Err(e) = handler.run(
+                    paused,
+                    paused_sync.unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                ) {
                     error!("Error running worker: {:?}", e);
+                };
+
+                #[cfg(feature = "mprotect")]
+                {
+                    unsafe {
+                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                            error!("pkey_set enable access failed");
+                        }
+                        /* TODO:
+                        if pkey_free(pkey) == -1 {
+                            error!("pkey_free failed");
+                        }
+                        */
+                    }
                 }
             },
         )?;

@@ -4,6 +4,10 @@
 use super::super::{ActivateResult, VirtioCommon, VirtioDevice, VirtioDeviceType};
 use super::vu_common_ctrl::{VhostUserConfig, VhostUserHandle};
 use super::{Error, Result, DEFAULT_VIRTIO_FEATURES};
+
+#[cfg(feature = "mprotect")]
+use super::{pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS};
+
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::vhost_user::VhostUserCommon;
@@ -36,6 +40,9 @@ use vm_migration::{
 };
 use vmm_sys_util::eventfd::EventFd;
 
+#[cfg(feature = "mprotect")]
+use libc::{PROT_READ, PROT_WRITE};
+
 const DEFAULT_QUEUE_NUMBER: usize = 1;
 
 #[derive(Versionize)]
@@ -52,6 +59,7 @@ impl VersionMapped for State {}
 struct SlaveReqHandler {}
 impl VhostUserMasterReqHandler for SlaveReqHandler {}
 
+#[repr(C, align(4096))]
 pub struct Blk {
     common: VirtioCommon,
     vu_common: VhostUserCommon,
@@ -62,6 +70,8 @@ pub struct Blk {
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
     iommu: bool,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Blk {
@@ -76,11 +86,26 @@ impl Blk {
     ) -> Result<Blk> {
         let num_queues = vu_cfg.num_queues;
 
+        #[cfg(feature = "mprotect")]
+        let pkey = {
+            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+
+            if pkey == -1 {
+                error!("pkey_alloc failed");
+            }
+            pkey
+        };
+
+        #[cfg(feature = "mprotect")]
+        let mut blk: Blk;
+        #[cfg(not(feature = "mprotect"))]
+        let blk: Blk;
+
         if restoring {
             // We need 'queue_sizes' to report a number of queues that will be
             // enough to handle all the potential queues. VirtioPciDevice::new()
             // will create the actual queues based on this information.
-            return Ok(Blk {
+            blk = Blk {
                 common: VirtioCommon {
                     device_type: VirtioDeviceType::Block as u32,
                     queue_sizes: vec![vu_cfg.queue_size; num_queues],
@@ -100,7 +125,25 @@ impl Blk {
                 seccomp_action,
                 exit_evt,
                 iommu,
-            });
+                #[cfg(feature = "mprotect")]
+                pkey,
+            };
+
+            #[cfg(feature = "mprotect")]
+            unsafe {
+                let blk = &mut blk as *mut _ as usize;
+                if pkey_mprotect(
+                    blk,
+                    mem::size_of::<Blk>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+            };
+
+            return Ok(blk);
         }
 
         let mut vu =
@@ -165,7 +208,7 @@ impl Blk {
             config.num_queues = num_queues as u16;
         }
 
-        Ok(Blk {
+        blk = Blk {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Block as u32,
                 queue_sizes: vec![vu_cfg.queue_size; num_queues],
@@ -193,7 +236,25 @@ impl Blk {
             seccomp_action,
             exit_evt,
             iommu,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        unsafe {
+            let blk = &mut blk as *mut _ as usize;
+            if pkey_mprotect(
+                blk,
+                mem::size_of::<Blk>(),
+                PROT_READ as usize | PROT_WRITE as usize,
+                pkey,
+            ) == -1
+            {
+                error!("pkey_mprotect failed");
+            }
+        };
+
+        Ok(blk)
     }
 
     fn state(&self) -> State {
@@ -320,6 +381,9 @@ impl VirtioDevice for Blk {
 
         let mut epoll_threads = Vec::new();
 
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -327,8 +391,27 @@ impl VirtioDevice for Blk {
             &mut epoll_threads,
             &self.exit_evt,
             move || {
-                if let Err(e) = handler.run(paused, paused_sync.unwrap()) {
+                if let Err(e) = handler.run(
+                    paused,
+                    paused_sync.unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                ) {
                     error!("Error running worker: {:?}", e);
+                };
+
+                #[cfg(feature = "mprotect")]
+                {
+                    unsafe {
+                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
+                            error!("pkey_set enable access failed");
+                        }
+                        /* TODO:
+                        if pkey_free(pkey) == -1 {
+                            error!("pkey_free failed");
+                        }
+                        */
+                    }
                 }
             },
         )?;

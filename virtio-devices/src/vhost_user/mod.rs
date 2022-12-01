@@ -7,6 +7,12 @@ use crate::{
     VIRTIO_F_NOTIFICATION_DATA, VIRTIO_F_ORDER_PLATFORM, VIRTIO_F_RING_EVENT_IDX,
     VIRTIO_F_RING_INDIRECT_DESC, VIRTIO_F_VERSION_1,
 };
+
+#[cfg(feature = "mprotect")]
+use super::{
+    pkey_alloc, pkey_mprotect, /*pkey_free, */ pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS,
+};
+
 use anyhow::anyhow;
 use std::io;
 use std::ops::Deref;
@@ -27,6 +33,11 @@ use vm_memory::{
 use vm_migration::{protocol::MemoryRangeTable, MigratableError, Snapshot, VersionMapped};
 use vmm_sys_util::eventfd::EventFd;
 use vu_common_ctrl::VhostUserHandle;
+
+#[cfg(feature = "mprotect")]
+use libc::{c_int, PROT_READ, PROT_WRITE};
+#[cfg(feature = "mprotect")]
+use std::mem;
 
 pub mod blk;
 pub mod fs;
@@ -162,6 +173,7 @@ pub struct Inflight {
     pub fd: Option<std::fs::File>,
 }
 
+#[repr(C, align(4096))]
 pub struct VhostUserEpollHandler<S: VhostUserMasterReqHandler> {
     pub vu: Arc<Mutex<VhostUserHandle>>,
     pub mem: GuestMemoryAtomic<GuestMemoryMmap>,
@@ -183,6 +195,7 @@ impl<S: VhostUserMasterReqHandler> VhostUserEpollHandler<S> {
         &mut self,
         paused: Arc<AtomicBool>,
         paused_sync: Arc<Barrier>,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> std::result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event_custom(
@@ -195,7 +208,34 @@ impl<S: VhostUserMasterReqHandler> VhostUserEpollHandler<S> {
             helper.add_event(slave_req_handler.as_raw_fd(), SLAVE_REQ_EVENT)?;
         }
 
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            unsafe {
+                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
+                    error!("pkey_set disable access failed");
+                }
+            }
+
+            let handler = unsafe {
+                let handler = self as *mut _ as usize;
+                if pkey_mprotect(
+                    handler,
+                    mem::size_of::<VhostUserEpollHandler<S>>(),
+                    PROT_READ as usize | PROT_WRITE as usize,
+                    pkey,
+                ) == -1
+                {
+                    error!("pkey_mprotect failed");
+                }
+                &mut *(handler as *mut VhostUserEpollHandler<S>)
+            };
+
+            let mut fake_handler = FakeHandler { handler, pkey };
+            helper.run(paused, paused_sync, &mut fake_handler)?;
+        }
 
         Ok(())
     }
@@ -281,6 +321,33 @@ impl<S: VhostUserMasterReqHandler> EpollHelperHandler for VhostUserEpollHandler<
         }
 
         false
+    }
+}
+
+#[cfg(feature = "mprotect")]
+pub struct FakeHandler<'a, S: VhostUserMasterReqHandler> {
+    handler: &'a mut VhostUserEpollHandler<S>,
+    pkey: c_int,
+}
+
+#[cfg(feature = "mprotect")]
+impl<S: VhostUserMasterReqHandler> EpollHelperHandler for FakeHandler<'_, S> {
+    fn handle_event(&mut self, helper: &mut EpollHelper, event: &epoll::Event) -> bool {
+        unsafe {
+            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
+                error!("pkey_set all access failed");
+            }
+        }
+
+        let res = self.handler.handle_event(helper, event);
+
+        unsafe {
+            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
+                error!("pkey_set disable access failed");
+            }
+        }
+
+        res
     }
 }
 
