@@ -159,6 +159,7 @@ impl EpollHelperHandler for RngEpollHandler {
 }
 
 /// Virtio device for exposing entropy to the guest OS through virtio.
+#[repr(C, align(4096))]
 pub struct Rng {
     common: VirtioCommon,
     id: String,
