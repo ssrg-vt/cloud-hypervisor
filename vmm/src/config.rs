@@ -1411,6 +1411,10 @@ impl NetConfig {
             .convert("pci_segment")
             .map_err(Error::ParseNetwork)?
             .unwrap_or_default();
+            
+        let bw_tb_config = None;
+        let ops_tb_config = None;
+ 
         #[cfg(feature = "virtio-block")]
         {
             let bw_size = parser
@@ -1456,9 +1460,6 @@ impl NetConfig {
                 None
             };
         }
-        #[cfg(not(feature = "virtio-block"))]
-        let bw_tb_config = None;
-        let ops_tb_config = None;
 
         let rate_limiter_config = if bw_tb_config.is_some() || ops_tb_config.is_some() {
             Some(RateLimiterConfig {
