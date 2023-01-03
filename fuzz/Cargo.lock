@@ -24,9 +24,9 @@ dependencies = [
 
 [[package]]
 name = "arbitrary"
-version = "1.1.0"
+version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c38b6b6b79f671c25e1a3e785b7b82d7562ffc9cd3efdc98627e5668a2472490"
+checksum = "b0224938f92e7aef515fac2ff2d18bd1115c1394ddf4a092e0c87e8be9499ee5"
 
 [[package]]
 name = "arc-swap"
@@ -947,6 +947,7 @@ dependencies = [
  "arch",
  "bitflags",
  "block_util",
+ "byteorder",
  "clap",
  "devices",
  "epoll",
@@ -963,6 +964,7 @@ dependencies = [
  "option_parser",
  "pci",
  "qcow",
+ "remain",
  "seccompiler",
  "serde",
  "serde_derive",
