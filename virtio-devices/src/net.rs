@@ -45,7 +45,7 @@ use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
 #[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 
 /// Control queue
 // Event available on the control queue.
@@ -81,8 +81,7 @@ impl NetCtrlEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> std::result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), CTRL_QUEUE_EVENT)?;
@@ -278,8 +277,7 @@ impl NetEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt_pair.0.as_raw_fd(), RX_QUEUE_EVENT)?;

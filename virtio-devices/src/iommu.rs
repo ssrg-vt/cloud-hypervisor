@@ -30,7 +30,7 @@ use super::{
     Error as DeviceError, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice, VirtioDeviceType,
 };
 #[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{DmaRemapping, GuestMemoryMmap, VirtioInterrupt, VirtioInterruptType};
@@ -1186,27 +1186,27 @@ impl Iommu {
         let iommu: Iommu;
 
         iommu = Iommu {
-                id,
-                common: VirtioCommon {
-                    device_type: VirtioDeviceType::Iommu as u32,
-                    queue_sizes: QUEUE_SIZES.to_vec(),
-                    avail_features,
-                    acked_features,
-                    paused_sync: Some(Arc::new(Barrier::new(2))),
-                    min_queues: NUM_QUEUES as u16,
-                    paused: Arc::new(AtomicBool::new(paused)),
-                    ..Default::default()
-                },
-                config,
-                mapping: mapping.clone(),
-                ext_mapping: Arc::new(Mutex::new(BTreeMap::new())),
-                seccomp_action,
-                exit_evt,
-                msi_iova_space,
-                input_range,
-                #[cfg(feature = "mprotect")]
-                pkey,
-            };
+            id,
+            common: VirtioCommon {
+                device_type: VirtioDeviceType::Iommu as u32,
+                queue_sizes: QUEUE_SIZES.to_vec(),
+                avail_features,
+                acked_features,
+                paused_sync: Some(Arc::new(Barrier::new(2))),
+                min_queues: NUM_QUEUES as u16,
+                paused: Arc::new(AtomicBool::new(paused)),
+                ..Default::default()
+            },
+            config,
+            mapping: mapping.clone(),
+            ext_mapping: Arc::new(Mutex::new(BTreeMap::new())),
+            seccomp_action,
+            exit_evt,
+            msi_iova_space,
+            input_range,
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
 
         #[cfg(feature = "mprotect")]
         protect_object(&mut iommu as *mut Iommu, pkey);

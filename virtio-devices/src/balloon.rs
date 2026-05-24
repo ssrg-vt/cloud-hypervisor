@@ -46,7 +46,7 @@ use crate::{
 };
 
 #[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 
 const QUEUE_SIZE: u16 = 128;
 const REPORTING_QUEUE_SIZE: u16 = 32;
@@ -408,8 +408,7 @@ impl BalloonEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.inflate_queue_evt.as_raw_fd(), INFLATE_QUEUE_EVENT)?;

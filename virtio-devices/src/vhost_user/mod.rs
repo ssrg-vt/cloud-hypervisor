@@ -34,7 +34,7 @@ use crate::{
     VIRTIO_F_VERSION_1, VirtioCommon, VirtioInterrupt,
 };
 #[cfg(feature = "mprotect")]
-use crate::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use crate::{ProtectedEpollHandler, allocate_pkey, protect_object};
 
 pub mod blk;
 pub mod fs;

@@ -23,13 +23,13 @@ use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottabl
 use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
 
-#[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 use super::{
     ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError, EpollHelperHandler,
     Error as DeviceError, VIRTIO_F_ACCESS_PLATFORM, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice,
     VirtioDeviceType, VirtioInterruptType,
 };
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
@@ -315,8 +315,7 @@ impl ConsoleEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.input_queue_evt.as_raw_fd(), INPUT_QUEUE_EVENT)?;

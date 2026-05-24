@@ -40,7 +40,7 @@ use vm_memory::{GuestAddress, GuestMemory};
 use vm_virtio::VirtioDeviceType;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, size_t, PROT_READ, PROT_WRITE};
+use libc::{PROT_READ, PROT_WRITE, c_int, c_void, size_t};
 
 #[cfg(feature = "mprotect")]
 const PKEY_ALL_ACCESS: size_t = 0;
@@ -206,12 +206,7 @@ unsafe extern "C" {
     pub fn pkey_free(pkeyu: c_int) -> c_int;
     pub fn pkey_set(pkeyu: c_int, rights: size_t) -> c_int;
     pub fn pkey_alloc(pkeyu: c_int, rights: size_t) -> c_int;
-    pub fn pkey_mprotect(
-        memory: *mut c_void,
-        size: size_t,
-        rights: c_int,
-        pkeyu: c_int,
-    ) -> c_int;
+    pub fn pkey_mprotect(memory: *mut c_void, size: size_t, rights: c_int, pkeyu: c_int) -> c_int;
 }
 
 #[cfg(feature = "mprotect")]

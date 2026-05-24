@@ -43,7 +43,7 @@ use super::{
     VirtioDeviceType,
 };
 #[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, GuestRegionMmap, VirtioInterrupt, VirtioInterruptType};

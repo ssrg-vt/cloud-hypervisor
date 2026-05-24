@@ -53,7 +53,7 @@ use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
 #[cfg(feature = "mprotect")]
-use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
@@ -151,7 +151,7 @@ impl Default for BlockCounters {
     }
 }
 
-#[repr (C, align (4096))]
+#[repr(C, align(4096))]
 struct BlockEpollHandler {
     queue_index: u16,
     queue: Queue,
@@ -635,8 +635,7 @@ impl BlockEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
-        #[cfg(feature = "mprotect")]
-        pkey: i32,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
@@ -890,7 +889,7 @@ impl Block {
         let mut block: Block;
         #[cfg(not(feature = "mprotect"))]
         let block: Block;
-        block  = Block {
+        block = Block {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Block as u32,
                 avail_features,
