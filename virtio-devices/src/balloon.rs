@@ -46,12 +46,7 @@ use crate::{
 };
 
 #[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
-#[cfg(feature = "mprotect")]
-use std::mem;
-
-#[cfg(feature = "mprotect")]
-use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 
 const QUEUE_SIZE: u16 = 128;
 const REPORTING_QUEUE_SIZE: u16 = 32;
@@ -427,28 +422,9 @@ impl BalloonEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
-            unsafe {
-                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
-                    error!("pkey_set disable access failed");
-                }
-            }
-
-            let handler = unsafe {
-                let handler = self as *mut _ as *mut c_void;
-                if pkey_mprotect(
-                    handler,
-                    mem::size_of::<BalloonEpollHandler>(),
-                    PROT_READ | PROT_WRITE,
-                    pkey,
-                ) == -1
-                {
-                    error!("pkey_mprotect failed");
-                }
-                &mut *(handler as *mut BalloonEpollHandler)
-            };
-
-            let mut fake_handler = FakeHandler { handler, pkey };
-            helper.run(paused, paused_sync, &mut fake_handler)?;
+            protect_object(self as *mut BalloonEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
         }
 
         Ok(())
@@ -513,37 +489,6 @@ impl EpollHelperHandler for BalloonEpollHandler {
         }
 
         Ok(())
-    }
-}
-
-#[cfg(feature = "mprotect")]
-pub struct FakeHandler<'a> {
-    handler: &'a mut BalloonEpollHandler,
-    pkey: c_int,
-}
-
-#[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeHandler<'_> {
-    fn handle_event(
-        &mut self,
-        helper: &mut EpollHelper,
-        event: &epoll::Event,
-    ) -> result::Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_event(helper, event);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
     }
 }
 
@@ -614,14 +559,7 @@ impl Balloon {
         }
 
         #[cfg(feature = "mprotect")]
-        let pkey = {
-            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
-
-            if pkey == -1 {
-                error!("pkey_alloc failed");
-            }
-            pkey
-        };
+        let pkey = allocate_pkey();
 
         #[cfg(feature = "mprotect")]
         let mut ballon: Balloon;
@@ -648,18 +586,7 @@ impl Balloon {
         };
 
         #[cfg(feature = "mprotect")]
-        unsafe {
-            let ballon = &mut ballon as *mut _ as *mut c_void;
-            if pkey_mprotect(
-                ballon,
-                mem::size_of::<Balloon>(),
-                PROT_READ | PROT_WRITE,
-                pkey,
-            ) == -1
-            {
-                error!("pkey_mprotect failed");
-            }
-        };
+        protect_object(&mut ballon as *mut Balloon, pkey);
 
         Ok(ballon)
     }
@@ -815,15 +742,6 @@ impl VirtioDevice for Balloon {
                     #[cfg(feature = "mprotect")]
                     pkey,
                 );
-
-                #[cfg(feature = "mprotect")]
-                {
-                    unsafe {
-                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                            error!("pkey_set all access failed");
-                        }
-                    }
-                }
 
                 res
             },

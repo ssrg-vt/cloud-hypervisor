@@ -24,11 +24,7 @@ use vm_virtio::{AccessPlatform, Translatable};
 use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(feature = "mprotect")]
-use std::mem;
-
-#[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
-
+use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 use super::{
     ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError, EpollHelperHandler,
     Error as DeviceError, VIRTIO_F_ACCESS_PLATFORM, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice,
@@ -37,9 +33,6 @@ use super::{
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
-
-#[cfg(feature = "mprotect")]
-use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
 
 const QUEUE_SIZE: u16 = 256;
 const NUM_QUEUES: usize = 2;
@@ -357,31 +350,12 @@ impl ConsoleEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
-            unsafe {
-                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
-                    error!("pkey_set disable access failed");
-                }
-            }
-
-            let handler = unsafe {
-                let handler = self as *mut _ as *mut c_void;
-                if pkey_mprotect(
-                    handler,
-                    mem::size_of::<ConsoleEpollHandler>(),
-                    PROT_READ | PROT_WRITE,
-                    pkey,
-                ) == -1
-                {
-                    error!("pkey_mprotect failed");
-                }
-                &mut *(handler as *mut ConsoleEpollHandler)
-            };
-
-            let mut fake_handler = FakeHandler { handler, pkey };
+            protect_object(self as *mut ConsoleEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
             helper.run_with_timeout(
                 paused,
                 paused_sync,
-                &mut fake_handler,
+                &mut handler,
                 timeout,
                 enable_event_list,
             )?;
@@ -584,77 +558,6 @@ impl EpollHelperHandler for ConsoleEpollHandler {
     }
 }
 
-#[cfg(feature = "mprotect")]
-pub struct FakeHandler<'a> {
-    handler: &'a mut ConsoleEpollHandler,
-    pkey: c_int,
-}
-
-#[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeHandler<'_> {
-    fn handle_event(
-        &mut self,
-        helper: &mut EpollHelper,
-        event: &epoll::Event,
-    ) -> Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_event(helper, event);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
-    }
-
-    fn handle_timeout(&mut self, helper: &mut EpollHelper) -> Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_timeout(helper);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
-    }
-
-    fn event_list(
-        &mut self,
-        helper: &mut EpollHelper,
-        events: &[epoll::Event],
-    ) -> Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.event_list(helper, events);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
-    }
-}
-
 /// Resize handler
 pub struct ConsoleResizer {
     config_evt: EventFd,
@@ -774,14 +677,7 @@ impl Console {
         resizer.update_console_size();
 
         #[cfg(feature = "mprotect")]
-        let pkey = {
-            let pkey: i32 = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
-
-            if pkey == -1 {
-                error!("pkey_alloc failed");
-            }
-            pkey
-        };
+        let pkey = allocate_pkey();
 
         #[cfg(feature = "mprotect")]
         let mut console: Console;
@@ -812,18 +708,7 @@ impl Console {
         };
 
         #[cfg(feature = "mprotect")]
-        unsafe {
-            let console = &mut console as *mut _ as *mut c_void;
-            if pkey_mprotect(
-                console,
-                mem::size_of::<Console>(),
-                PROT_READ | PROT_WRITE,
-                pkey,
-            ) == -1
-            {
-                error!("pkey_mprotect failed");
-            }
-        };
+        protect_object(&mut console as *mut Console, pkey);
 
         Ok((console, resizer))
     }
@@ -936,15 +821,6 @@ impl VirtioDevice for Console {
                     #[cfg(feature = "mprotect")]
                     pkey,
                 );
-
-                #[cfg(feature = "mprotect")]
-                {
-                    unsafe {
-                        if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                            error!("pkey_set all access failed");
-                        }
-                    }
-                }
 
                 res
             },

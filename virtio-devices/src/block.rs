@@ -43,12 +43,6 @@ use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottabl
 use vm_virtio::AccessPlatform;
 use vmm_sys_util::eventfd::EventFd;
 
-#[cfg(feature = "mprotect")]
-use std::mem;
-
-#[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
-
 use super::{
     ActivateError, ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError,
     EpollHelperHandler, Error as DeviceError, VirtioCommon, VirtioDevice, VirtioDeviceType,
@@ -59,7 +53,7 @@ use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
 #[cfg(feature = "mprotect")]
-use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
@@ -656,28 +650,9 @@ impl BlockEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
-            unsafe {
-                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
-                    error!("pkey_set disable access failed");
-                }
-            }
-
-            let handler = unsafe {
-                let handler = self as *mut _ as *mut c_void;
-                if pkey_mprotect(
-                    handler,
-                    mem::size_of::<BlockEpollHandler>(),
-                    PROT_READ | PROT_WRITE,
-                    pkey,
-                ) == -1
-                {
-                    error!("pkey_mprotect failed");
-                }
-                &mut *(handler as *mut BlockEpollHandler)
-            };
-
-            let mut fake_handler = FakeHandler { handler, pkey };
-            helper.run(paused, paused_sync, &mut fake_handler)?;
+            protect_object(self as *mut BlockEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
         }
 
         Ok(())
@@ -746,37 +721,6 @@ impl EpollHelperHandler for BlockEpollHandler {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(feature = "mprotect")]
-pub struct FakeHandler<'a> {
-    handler: &'a mut BlockEpollHandler,
-    pkey: c_int,
-}
-
-#[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeHandler<'_> {
-    fn handle_event(
-        &mut self,
-        helper: &mut EpollHelper,
-        event: &epoll::Event,
-    ) -> result::Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_event(helper, event);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
     }
 }
 
@@ -940,16 +884,7 @@ impl Block {
             .into_boxed_slice();
 
         #[cfg(feature = "mprotect")]
-        let pkey = {
-            let pkey: i32 = unsafe {
-                pkey_alloc(0, PKEY_ALL_ACCESS)
-            };
-
-            if pkey == -1 {
-                error!("pkey_alloc failed");
-            }
-            pkey
-        };
+        let pkey = allocate_pkey();
 
         #[cfg(feature = "mprotect")]
         let mut block: Block;
@@ -986,18 +921,7 @@ impl Block {
         };
 
         #[cfg(feature = "mprotect")]
-        unsafe {
-            let block_ptr = &mut block as *mut _ as *mut c_void;
-            if pkey_mprotect(
-                block_ptr,
-                mem::size_of::<Block>(),
-                PROT_READ | PROT_WRITE,
-                pkey,
-            ) == -1
-            {
-                error!("pkey_mprotect failed");
-            }
-        };
+        protect_object(&mut block as *mut Block, pkey);
 
         Ok(block)
     }
@@ -1285,17 +1209,6 @@ impl VirtioDevice for Block {
                         #[cfg(feature = "mprotect")]
                         pkey,
                     );
-
-                    #[cfg(feature = "mprotect")]
-                    {
-                        unsafe {
-                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                                error!("pkey_set all access failed");
-                            }
-
-                            // The pkey is stored on Block and shared by all queue workers.
-                        }
-                    }
 
                     res
                 },

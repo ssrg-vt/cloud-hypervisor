@@ -45,13 +45,7 @@ use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
 #[cfg(feature = "mprotect")]
-use std::mem;
-
-#[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, PROT_READ, PROT_WRITE};
-
-#[cfg(feature = "mprotect")]
-use super::{pkey_alloc, pkey_mprotect, pkey_set, PKEY_ALL_ACCESS, PKEY_DISABLE_ACCESS};
+use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 
 /// Control queue
 // Event available on the control queue.
@@ -97,28 +91,9 @@ impl NetCtrlEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
-            unsafe {
-                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
-                    error!("pkey_set disable access failed");
-                }
-            }
-
-            let handler = unsafe {
-                let handler = self as *mut _ as *mut c_void;
-                if pkey_mprotect(
-                    handler,
-                    mem::size_of::<NetCtrlEpollHandler>(),
-                    PROT_READ | PROT_WRITE,
-                    pkey,
-                ) == -1
-                {
-                    error!("pkey_mprotect failed");
-                }
-                &mut *(handler as *mut NetCtrlEpollHandler)
-            };
-
-            let mut fake_handler = FakeCtrlHandler { handler, pkey };
-            helper.run(paused, paused_sync, &mut fake_handler)?;
+            protect_object(self as *mut NetCtrlEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
         }
 
         Ok(())
@@ -175,37 +150,6 @@ impl EpollHelperHandler for NetCtrlEpollHandler {
         }
 
         Ok(())
-    }
-}
-
-#[cfg(feature = "mprotect")]
-pub struct FakeCtrlHandler<'a> {
-    handler: &'a mut NetCtrlEpollHandler,
-    pkey: c_int,
-}
-
-#[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeCtrlHandler<'_> {
-    fn handle_event(
-        &mut self,
-        helper: &mut EpollHelper,
-        event: &epoll::Event,
-    ) -> result::Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_event(helper, event);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
     }
 }
 
@@ -374,28 +318,9 @@ impl NetEpollHandler {
 
         #[cfg(feature = "mprotect")]
         {
-            unsafe {
-                if pkey_set(pkey, PKEY_DISABLE_ACCESS) == -1 {
-                    error!("pkey_set disable access failed");
-                }
-            }
-
-            let handler = unsafe {
-                let handler = self as *mut _ as *mut c_void;
-                if pkey_mprotect(
-                    handler,
-                    mem::size_of::<NetEpollHandler>(),
-                    PROT_READ | PROT_WRITE,
-                    pkey,
-                ) == -1
-                {
-                    error!("pkey_mprotect failed");
-                }
-                &mut *(handler as *mut NetEpollHandler)
-            };
-
-            let mut fake_handler = FakeHandler { handler, pkey };
-            helper.run(paused, paused_sync, &mut fake_handler)?;
+            protect_object(self as *mut NetEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
         }
 
         Ok(())
@@ -492,37 +417,6 @@ impl EpollHelperHandler for NetEpollHandler {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(feature = "mprotect")]
-pub struct FakeHandler<'a> {
-    handler: &'a mut NetEpollHandler,
-    pkey: c_int,
-}
-
-#[cfg(feature = "mprotect")]
-impl EpollHelperHandler for FakeHandler<'_> {
-    fn handle_event(
-        &mut self,
-        helper: &mut EpollHelper,
-        event: &epoll::Event,
-    ) -> result::Result<(), EpollHelperError> {
-        unsafe {
-            if pkey_set(self.pkey, PKEY_ALL_ACCESS) == -1 {
-                error!("pkey_set all access failed");
-            }
-        }
-
-        let res = self.handler.handle_event(helper, event);
-
-        unsafe {
-            if pkey_set(self.pkey, PKEY_DISABLE_ACCESS) == -1 {
-                error!("pkey_set disable access failed");
-            }
-        }
-
-        res
     }
 }
 
@@ -641,16 +535,7 @@ impl Net {
         };
 
         #[cfg(feature = "mprotect")]
-        let pkey = {
-            let pkey: i32 = unsafe {
-                pkey_alloc(0, PKEY_ALL_ACCESS)
-            };
-
-            if pkey == -1 {
-                error!("pkey_alloc failed");
-            }
-            pkey
-        };
+        let pkey = allocate_pkey();
 
         #[cfg(feature = "mprotect")]
         let mut net: Net;
@@ -681,12 +566,7 @@ impl Net {
         };
 
         #[cfg(feature = "mprotect")]
-        unsafe {
-            let net_ptr = &mut net as *mut _ as *mut c_void;
-            if pkey_mprotect(net_ptr, mem::size_of::<Net>(), PROT_READ | PROT_WRITE, pkey) == -1 {
-                error!("pkey_mprotect failed");
-            }
-        };
+        protect_object(&mut net as *mut Net, pkey);
 
         Ok(net)
     }
@@ -908,15 +788,6 @@ impl VirtioDevice for Net {
                         pkey,
                     );
 
-                    #[cfg(feature = "mprotect")]
-                    {
-                        unsafe {
-                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                                error!("pkey_set all access failed");
-                            }
-                        }
-                    }
-
                     res
                 },
             )?;
@@ -1004,15 +875,6 @@ impl VirtioDevice for Net {
                         #[cfg(feature = "mprotect")]
                         pkey,
                     );
-
-                    #[cfg(feature = "mprotect")]
-                    {
-                        unsafe {
-                            if pkey_set(pkey, PKEY_ALL_ACCESS) == -1 {
-                                error!("pkey_set all access failed");
-                            }
-                        }
-                    }
 
                     res
                 },
