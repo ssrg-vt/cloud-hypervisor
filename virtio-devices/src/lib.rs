@@ -40,7 +40,7 @@ use vm_memory::{GuestAddress, GuestMemory};
 use vm_virtio::VirtioDeviceType;
 
 #[cfg(feature = "mprotect")]
-use libc::{c_int, c_void, size_t};
+use libc::{c_int, c_void, size_t, PROT_READ, PROT_WRITE};
 
 #[cfg(feature = "mprotect")]
 const PKEY_ALL_ACCESS: size_t = 0;
@@ -212,4 +212,84 @@ unsafe extern "C" {
         rights: c_int,
         pkeyu: c_int,
     ) -> c_int;
+}
+
+#[cfg(feature = "mprotect")]
+pub(crate) fn allocate_pkey() -> c_int {
+    // SAFETY: pkey_alloc is an FFI call with plain integer arguments.
+    let pkey = unsafe { pkey_alloc(0, PKEY_ALL_ACCESS) };
+    if pkey == -1 {
+        log::error!("pkey_alloc failed");
+    }
+    pkey
+}
+
+#[cfg(feature = "mprotect")]
+pub(crate) fn protect_object<T>(value: *mut T, pkey: c_int) {
+    // SAFETY: caller passes a valid pointer to a page-aligned object that stays alive.
+    if unsafe {
+        pkey_mprotect(
+            value.cast::<c_void>(),
+            std::mem::size_of::<T>(),
+            PROT_READ | PROT_WRITE,
+            pkey,
+        )
+    } == -1
+    {
+        log::error!("pkey_mprotect failed");
+    }
+}
+
+#[cfg(feature = "mprotect")]
+fn set_pkey_access(pkey: c_int, rights: size_t, context: &str) {
+    // SAFETY: pkey_set is an FFI call with plain integer arguments.
+    if unsafe { pkey_set(pkey, rights) } == -1 {
+        log::error!("pkey_set {context} failed");
+    }
+}
+
+#[cfg(feature = "mprotect")]
+pub(crate) struct ProtectedEpollHandler<'a, H: EpollHelperHandler> {
+    handler: &'a mut H,
+    pkey: c_int,
+}
+
+#[cfg(feature = "mprotect")]
+impl<'a, H: EpollHelperHandler> ProtectedEpollHandler<'a, H> {
+    pub(crate) fn new(handler: &'a mut H, pkey: c_int) -> Self {
+        set_pkey_access(pkey, PKEY_DISABLE_ACCESS, "disable access");
+        Self { handler, pkey }
+    }
+}
+
+#[cfg(feature = "mprotect")]
+impl<H: EpollHelperHandler> EpollHelperHandler for ProtectedEpollHandler<'_, H> {
+    fn handle_event(
+        &mut self,
+        helper: &mut EpollHelper,
+        event: &epoll::Event,
+    ) -> Result<(), EpollHelperError> {
+        set_pkey_access(self.pkey, PKEY_ALL_ACCESS, "all access");
+        let res = self.handler.handle_event(helper, event);
+        set_pkey_access(self.pkey, PKEY_DISABLE_ACCESS, "disable access");
+        res
+    }
+
+    fn handle_timeout(&mut self, helper: &mut EpollHelper) -> Result<(), EpollHelperError> {
+        set_pkey_access(self.pkey, PKEY_ALL_ACCESS, "all access");
+        let res = self.handler.handle_timeout(helper);
+        set_pkey_access(self.pkey, PKEY_DISABLE_ACCESS, "disable access");
+        res
+    }
+
+    fn event_list(
+        &mut self,
+        helper: &mut EpollHelper,
+        events: &[epoll::Event],
+    ) -> Result<(), EpollHelperError> {
+        set_pkey_access(self.pkey, PKEY_ALL_ACCESS, "all access");
+        let res = self.handler.event_list(helper, events);
+        set_pkey_access(self.pkey, PKEY_DISABLE_ACCESS, "disable access");
+        res
+    }
 }

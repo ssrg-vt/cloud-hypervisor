@@ -29,6 +29,8 @@ use super::{
     EpollHelperHandler, Error as DeviceError, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice,
     VirtioDeviceType,
 };
+#[cfg(feature = "mprotect")]
+use super::{allocate_pkey, protect_object, ProtectedEpollHandler};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt, VirtioInterruptType};
@@ -62,6 +64,7 @@ enum Error {
     GuestMemoryWrite(#[source] vm_memory::guest_memory::Error),
 }
 
+#[repr(C, align(4096))]
 struct WatchdogEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     queue: Queue,
@@ -123,11 +126,20 @@ impl WatchdogEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
         helper.add_event(self.timer.as_raw_fd(), TIMER_EXPIRED_EVENT)?;
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut WatchdogEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }
@@ -183,6 +195,7 @@ impl EpollHelperHandler for WatchdogEpollHandler {
 }
 
 /// Virtio device for exposing a watchdog to the guest
+#[repr(C, align(4096))]
 pub struct Watchdog {
     common: VirtioCommon,
     id: String,
@@ -191,6 +204,8 @@ pub struct Watchdog {
     last_ping_time: Arc<Mutex<Option<Instant>>>,
     timer: File,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -232,7 +247,15 @@ impl Watchdog {
         // SAFETY: timer_fd is a valid fd
         let timer = unsafe { File::from_raw_fd(timer_fd) };
 
-        Ok(Watchdog {
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut watchdog: Watchdog;
+        #[cfg(not(feature = "mprotect"))]
+        let watchdog: Watchdog;
+
+        watchdog = Watchdog {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Watchdog as u32,
                 queue_sizes: QUEUE_SIZES.to_vec(),
@@ -249,7 +272,14 @@ impl Watchdog {
             last_ping_time: Arc::new(Mutex::new(last_ping_time)),
             timer,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut watchdog as *mut Watchdog, pkey);
+
+        Ok(watchdog)
     }
 
     fn state(&self) -> WatchdogState {
@@ -363,6 +393,8 @@ impl VirtioDevice for Watchdog {
         let paused = self.common.paused.clone();
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
 
         spawn_virtio_thread(
             &self.id,
@@ -372,7 +404,14 @@ impl VirtioDevice for Watchdog {
             &self.exit_evt,
             device_status.clone(),
             interrupt_cb.clone(),
-            move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+            move || {
+                handler.run(
+                    &paused,
+                    paused_sync.as_ref().unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                )
+            },
         )?;
 
         self.common.epoll_threads = Some(epoll_threads);
