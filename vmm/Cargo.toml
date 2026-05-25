@@ -7,7 +7,7 @@ version = "0.1.0"
 
 [features]
 dbus_api = ["blocking", "futures", "zbus"]
-default = []
+default = ["virtio-default-devices"]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
@@ -40,6 +40,32 @@ sev_snp = [
 ]
 tdx = ["arch/tdx", "hypervisor/tdx"]
 tracing = ["tracer/tracing"]
+virtio-balloon = ["virtio-devices/balloon"]
+virtio-block = ["virtio-devices/block"]
+virtio-console = ["virtio-devices/console"]
+virtio-default-devices = [
+  "virtio-balloon",
+  "virtio-block",
+  "virtio-console",
+  "virtio-iommu",
+  "virtio-mem",
+  "virtio-net",
+  "virtio-pmem",
+  "virtio-rng",
+  "virtio-vdpa",
+  "virtio-vhost-user",
+  "virtio-vsock",
+  "virtio-watchdog",
+]
+virtio-iommu = ["virtio-devices/iommu"]
+virtio-mem = ["virtio-devices/mem"]
+virtio-net = ["virtio-devices/net"]
+virtio-pmem = ["virtio-devices/pmem"]
+virtio-rng = ["virtio-devices/rng"]
+virtio-vdpa = ["virtio-devices/vdpa"]
+virtio-vhost-user = ["virtio-devices/vhost-user"]
+virtio-vsock = ["virtio-devices/vsock"]
+virtio-watchdog = ["virtio-devices/watchdog"]
 
 [dependencies]
 acpi_tables = { workspace = true }
@@ -90,7 +116,7 @@ vfio-ioctls = { workspace = true, default-features = false }
 vfio_user = { workspace = true }
 vhost = { workspace = true }
 virtio-bindings = { workspace = true }
-virtio-devices = { path = "../virtio-devices" }
+virtio-devices = { path = "../virtio-devices", default-features = false }
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { workspace = true, features = [

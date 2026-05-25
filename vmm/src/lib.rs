@@ -384,6 +384,30 @@ pub fn feature_list() -> Vec<String> {
         "tracing".to_string(),
         #[cfg(feature = "ivshmem")]
         "ivshmem".to_string(),
+        #[cfg(feature = "virtio-balloon")]
+        "virtio-balloon".to_string(),
+        #[cfg(feature = "virtio-block")]
+        "virtio-block".to_string(),
+        #[cfg(feature = "virtio-console")]
+        "virtio-console".to_string(),
+        #[cfg(feature = "virtio-iommu")]
+        "virtio-iommu".to_string(),
+        #[cfg(feature = "virtio-mem")]
+        "virtio-mem".to_string(),
+        #[cfg(feature = "virtio-net")]
+        "virtio-net".to_string(),
+        #[cfg(feature = "virtio-pmem")]
+        "virtio-pmem".to_string(),
+        #[cfg(feature = "virtio-rng")]
+        "virtio-rng".to_string(),
+        #[cfg(feature = "virtio-vdpa")]
+        "virtio-vdpa".to_string(),
+        #[cfg(feature = "virtio-vhost-user")]
+        "virtio-vhost-user".to_string(),
+        #[cfg(feature = "virtio-vsock")]
+        "virtio-vsock".to_string(),
+        #[cfg(feature = "virtio-watchdog")]
+        "virtio-watchdog".to_string(),
     ]
 }
 

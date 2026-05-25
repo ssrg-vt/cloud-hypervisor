@@ -30,7 +30,7 @@ thiserror = { workspace = true }
 tpm = { path = "../tpm" }
 tracer = { path = "../tracer" }
 vm-memory = { workspace = true }
-vmm = { path = "../vmm" }
+vmm = { path = "../vmm", default-features = false }
 vmm-sys-util = { workspace = true }
 zbus = { version = "5.15.0", optional = true }
 
@@ -46,7 +46,7 @@ wait-timeout = { workspace = true }
 # feature list below
 [features]
 dbus_api = ["vmm/dbus_api", "zbus"]
-default = ["io_uring", "kvm"]
+default = ["io_uring", "kvm", "virtio-default-devices"]
 dhat-heap = ["dhat", "vmm/dhat-heap"]       # For heap profiling
 fw_cfg = ["vmm/fw_cfg"]
 guest_debug = ["vmm/guest_debug"]
@@ -59,6 +59,32 @@ pvmemcontrol = ["vmm/pvmemcontrol"]
 sev_snp = ["igvm", "mshv", "vmm/sev_snp"]
 tdx = ["vmm/tdx"]
 tracing = ["tracer/tracing", "vmm/tracing"]
+virtio-balloon = ["vmm/virtio-balloon"]
+virtio-block = ["vmm/virtio-block"]
+virtio-console = ["vmm/virtio-console"]
+virtio-default-devices = [
+  "virtio-balloon",
+  "virtio-block",
+  "virtio-console",
+  "virtio-iommu",
+  "virtio-mem",
+  "virtio-net",
+  "virtio-pmem",
+  "virtio-rng",
+  "virtio-vdpa",
+  "virtio-vhost-user",
+  "virtio-vsock",
+  "virtio-watchdog",
+]
+virtio-iommu = ["vmm/virtio-iommu"]
+virtio-mem = ["vmm/virtio-mem"]
+virtio-net = ["vmm/virtio-net"]
+virtio-pmem = ["vmm/virtio-pmem"]
+virtio-rng = ["vmm/virtio-rng"]
+virtio-vdpa = ["vmm/virtio-vdpa"]
+virtio-vhost-user = ["vmm/virtio-vhost-user"]
+virtio-vsock = ["vmm/virtio-vsock"]
+virtio-watchdog = ["vmm/virtio-watchdog"]
 
 [lints]
 workspace = true
