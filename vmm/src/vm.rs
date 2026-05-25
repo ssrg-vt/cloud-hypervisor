@@ -1283,6 +1283,7 @@ impl Vm {
                     for memory_zone in memory_zones.iter() {
                         if let Some(mm_zone) = mm_zones.get(memory_zone) {
                             node.memory_regions.extend(mm_zone.regions().clone());
+                            #[cfg(feature = "virtio-mem")]
                             if let Some(virtiomem_zone) = mm_zone.virtio_mem_zone() {
                                 node.hotplug_regions.push(virtiomem_zone.region().clone());
                             }

@@ -31,6 +31,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracer::trace_scoped;
+#[cfg(feature = "virtio-mem")]
 use virtio_devices::BlocksState;
 #[cfg(target_arch = "x86_64")]
 use vm_allocator::GsiApic;
@@ -159,6 +160,7 @@ struct HotPlugState {
     removing: bool,
 }
 
+#[cfg(feature = "virtio-mem")]
 pub struct VirtioMemZone {
     region: Arc<GuestRegionMmap>,
     virtio_device: Option<Arc<Mutex<virtio_devices::Mem>>>,
@@ -167,6 +169,7 @@ pub struct VirtioMemZone {
     blocks_state: Arc<Mutex<BlocksState>>,
 }
 
+#[cfg(feature = "virtio-mem")]
 impl VirtioMemZone {
     pub fn region(&self) -> &Arc<GuestRegionMmap> {
         &self.region
@@ -193,6 +196,7 @@ impl VirtioMemZone {
 
 pub struct MemoryZone {
     regions: Vec<Arc<GuestRegionMmap>>,
+    #[cfg(feature = "virtio-mem")]
     virtio_mem_zone: Option<VirtioMemZone>,
     shared: bool,
     hugepages: bool,
@@ -204,6 +208,7 @@ impl MemoryZone {
     fn new(shared: bool, hugepages: bool, backing_page_size: u64, mergeable: bool) -> Self {
         Self {
             regions: Vec::new(),
+            #[cfg(feature = "virtio-mem")]
             virtio_mem_zone: None,
             shared,
             hugepages,
@@ -215,9 +220,11 @@ impl MemoryZone {
     pub fn regions(&self) -> &Vec<Arc<GuestRegionMmap>> {
         &self.regions
     }
+    #[cfg(feature = "virtio-mem")]
     pub fn virtio_mem_zone(&self) -> &Option<VirtioMemZone> {
         &self.virtio_mem_zone
     }
+    #[cfg(feature = "virtio-mem")]
     pub fn virtio_mem_zone_mut(&mut self) -> Option<&mut VirtioMemZone> {
         self.virtio_mem_zone.as_mut()
     }
@@ -230,11 +237,14 @@ impl MemoryZone {
             return Some(self.backing_page_size);
         }
 
-        self.virtio_mem_zone.as_ref().and_then(|virtio_mem_zone| {
+        #[cfg(feature = "virtio-mem")]
+        return self.virtio_mem_zone.as_ref().and_then(|virtio_mem_zone| {
             let start = virtio_mem_zone.region.start_addr().raw_value();
             (gpa >= start && gpa < start + virtio_mem_zone.region.len())
                 .then_some(self.backing_page_size)
-        })
+        });
+        #[cfg(not(feature = "virtio-mem"))]
+        None
     }
 }
 
@@ -353,6 +363,7 @@ pub enum Error {
     EventfdError(#[source] io::Error),
 
     /// Failed to virtio-mem resize
+    #[cfg(feature = "virtio-mem")]
     #[error("Failed to virtio-mem resize")]
     VirtioMemResizeFail(#[source] virtio_devices::mem::Error),
 
@@ -835,15 +846,22 @@ impl MemoryManager {
                     memory_regions.push(Arc::clone(&region));
                     if let Some(memory_zone) = memory_zones.get_mut(&guest_ram_mapping.zone_id) {
                         if guest_ram_mapping.virtio_mem {
-                            let hotplugged_size = zone_config.hotplugged_size.unwrap_or(0);
-                            let region_size = region.len();
-                            memory_zone.virtio_mem_zone = Some(VirtioMemZone {
-                                region,
-                                virtio_device: None,
-                                hotplugged_size,
-                                hugepages: zone_config.hugepages,
-                                blocks_state: Arc::new(Mutex::new(BlocksState::new(region_size))),
-                            });
+                            #[cfg(not(feature = "virtio-mem"))]
+                            return Err(Error::InvalidMemoryParameters);
+                            #[cfg(feature = "virtio-mem")]
+                            {
+                                let hotplugged_size = zone_config.hotplugged_size.unwrap_or(0);
+                                let region_size = region.len();
+                                memory_zone.virtio_mem_zone = Some(VirtioMemZone {
+                                    region,
+                                    virtio_device: None,
+                                    hotplugged_size,
+                                    hugepages: zone_config.hugepages,
+                                    blocks_state: Arc::new(Mutex::new(BlocksState::new(
+                                        region_size,
+                                    ))),
+                                });
+                            }
                         } else {
                             memory_zone.regions.push(region);
                         }
@@ -1540,6 +1558,7 @@ impl MemoryManager {
                     .map(|r| (r.clone(), false))
                     .collect();
 
+            #[cfg(feature = "virtio-mem")]
             if let Some(virtio_mem_zone) = memory_zone.virtio_mem_zone() {
                 regions.push((virtio_mem_zone.region().clone(), true));
             }
@@ -1729,58 +1748,66 @@ impl MemoryManager {
             for zone in zones.iter() {
                 if let Some(memory_zone) = memory_zones.get_mut(&zone.id) {
                     if let Some(hotplug_size) = zone.hotplug_size {
-                        if hotplug_size == 0 {
-                            error!("'hotplug_size' can't be 0");
-                            return Err(Error::InvalidHotplugSize);
-                        }
+                        #[cfg(not(feature = "virtio-mem"))]
+                        return Err(Error::InvalidMemoryParameters);
+                        #[cfg(feature = "virtio-mem")]
+                        {
+                            if hotplug_size == 0 {
+                                error!("'hotplug_size' can't be 0");
+                                return Err(Error::InvalidHotplugSize);
+                            }
 
-                        if !user_provided_zones && config.hotplug_method == HotplugMethod::Acpi {
-                            start_of_device_area = start_of_device_area
-                                .checked_add(hotplug_size)
-                                .ok_or(Error::GuestAddressOverFlow)?;
-                        } else {
-                            // Alignment must be "natural" i.e. same as size of block
-                            let start_addr = GuestAddress(
-                                start_of_device_area
-                                    .0
-                                    .div_ceil(virtio_devices::VIRTIO_MEM_ALIGN_SIZE)
-                                    * virtio_devices::VIRTIO_MEM_ALIGN_SIZE,
-                            );
+                            if !user_provided_zones && config.hotplug_method == HotplugMethod::Acpi
+                            {
+                                start_of_device_area = start_of_device_area
+                                    .checked_add(hotplug_size)
+                                    .ok_or(Error::GuestAddressOverFlow)?;
+                            } else {
+                                // Alignment must be "natural" i.e. same as size of block
+                                let start_addr = GuestAddress(
+                                    start_of_device_area
+                                        .0
+                                        .div_ceil(virtio_devices::VIRTIO_MEM_ALIGN_SIZE)
+                                        * virtio_devices::VIRTIO_MEM_ALIGN_SIZE,
+                                );
 
-                            // When `prefault` is set by vm_restore, memory manager
-                            // will create ram region with `prefault` option in
-                            // restore config rather than same option in zone
-                            let region = MemoryManager::create_ram_region(
-                                &None,
-                                0,
-                                start_addr,
-                                hotplug_size as usize,
-                                prefault.unwrap_or(zone.prefault),
-                                zone.shared,
-                                zone.hugepages,
-                                zone.hugepage_size,
-                                zone.host_numa_node,
-                                None,
-                                config.thp,
-                            )?;
+                                // When `prefault` is set by vm_restore, memory manager
+                                // will create ram region with `prefault` option in
+                                // restore config rather than same option in zone
+                                let region = MemoryManager::create_ram_region(
+                                    &None,
+                                    0,
+                                    start_addr,
+                                    hotplug_size as usize,
+                                    prefault.unwrap_or(zone.prefault),
+                                    zone.shared,
+                                    zone.hugepages,
+                                    zone.hugepage_size,
+                                    zone.host_numa_node,
+                                    None,
+                                    config.thp,
+                                )?;
 
-                            guest_memory = guest_memory
-                                .insert_region(Arc::clone(&region))
-                                .map_err(Error::GuestRegionCollection)?;
+                                guest_memory = guest_memory
+                                    .insert_region(Arc::clone(&region))
+                                    .map_err(Error::GuestRegionCollection)?;
 
-                            let hotplugged_size = zone.hotplugged_size.unwrap_or(0);
-                            let region_size = region.len();
-                            memory_zone.virtio_mem_zone = Some(VirtioMemZone {
-                                region,
-                                virtio_device: None,
-                                hotplugged_size,
-                                hugepages: zone.hugepages,
-                                blocks_state: Arc::new(Mutex::new(BlocksState::new(region_size))),
-                            });
+                                let hotplugged_size = zone.hotplugged_size.unwrap_or(0);
+                                let region_size = region.len();
+                                memory_zone.virtio_mem_zone = Some(VirtioMemZone {
+                                    region,
+                                    virtio_device: None,
+                                    hotplugged_size,
+                                    hugepages: zone.hugepages,
+                                    blocks_state: Arc::new(Mutex::new(BlocksState::new(
+                                        region_size,
+                                    ))),
+                                });
 
-                            start_of_device_area = start_addr
-                                .checked_add(hotplug_size)
-                                .ok_or(Error::GuestAddressOverFlow)?;
+                                start_of_device_area = start_addr
+                                    .checked_add(hotplug_size)
+                                    .ok_or(Error::GuestAddressOverFlow)?;
+                            }
                         }
                     }
                 } else {
@@ -2561,28 +2588,33 @@ impl MemoryManager {
     }
 
     pub fn virtio_mem_resize(&mut self, id: &str, size: u64) -> Result<(), Error> {
-        if let Some(memory_zone) = self.memory_zones.get_mut(id) {
-            if let Some(virtio_mem_zone) = &mut memory_zone.virtio_mem_zone {
-                if let Some(virtio_mem_device) = virtio_mem_zone.virtio_device.as_ref() {
-                    virtio_mem_device
-                        .lock()
-                        .unwrap()
-                        .resize(size)
-                        .map_err(Error::VirtioMemResizeFail)?;
+        #[cfg(not(feature = "virtio-mem"))]
+        return Err(Error::InvalidMemoryParameters);
+        #[cfg(feature = "virtio-mem")]
+        {
+            if let Some(memory_zone) = self.memory_zones.get_mut(id) {
+                if let Some(virtio_mem_zone) = &mut memory_zone.virtio_mem_zone {
+                    if let Some(virtio_mem_device) = virtio_mem_zone.virtio_device.as_ref() {
+                        virtio_mem_device
+                            .lock()
+                            .unwrap()
+                            .resize(size)
+                            .map_err(Error::VirtioMemResizeFail)?;
+                    }
+
+                    // Keep the hotplugged_size up to date.
+                    virtio_mem_zone.hotplugged_size = size;
+                } else {
+                    error!("Failed resizing virtio-mem region: No virtio-mem handler");
+                    return Err(Error::MissingVirtioMemHandler);
                 }
 
-                // Keep the hotplugged_size up to date.
-                virtio_mem_zone.hotplugged_size = size;
-            } else {
-                error!("Failed resizing virtio-mem region: No virtio-mem handler");
-                return Err(Error::MissingVirtioMemHandler);
+                return Ok(());
             }
 
-            return Ok(());
+            error!("Failed resizing virtio-mem region: Unknown memory zone");
+            Err(Error::UnknownMemoryZone)
         }
-
-        error!("Failed resizing virtio-mem region: Unknown memory zone");
-        Err(Error::UnknownMemoryZone)
     }
 
     /// In case this function resulted in adding a new memory region to the
@@ -2654,11 +2686,15 @@ impl MemoryManager {
         self.memory_zones
             .values()
             .filter_map(|zone| {
-                zone.virtio_mem_zone
+                #[cfg(feature = "virtio-mem")]
+                return zone
+                    .virtio_mem_zone
                     .as_ref()?
                     .virtio_device
                     .as_ref()
-                    .map(|dev| dev.lock().unwrap().plugged_size())
+                    .map(|dev| dev.lock().unwrap().plugged_size());
+                #[cfg(not(feature = "virtio-mem"))]
+                None::<u64>
             })
             .sum()
     }
@@ -2678,6 +2714,7 @@ impl MemoryManager {
         let mut table = MemoryRangeTable::default();
 
         for memory_zone in self.memory_zones.values() {
+            #[cfg(feature = "virtio-mem")]
             if let Some(virtio_mem_zone) = memory_zone.virtio_mem_zone() {
                 table.extend(virtio_mem_zone.plugged_ranges());
             }

@@ -114,7 +114,7 @@ tracer = { path = "../tracer" }
 uuid = { workspace = true }
 vfio-ioctls = { workspace = true, default-features = false }
 vfio_user = { workspace = true }
-vhost = { workspace = true }
+vhost = { workspace = true, features = ["vhost-kern"] }
 virtio-bindings = { workspace = true }
 virtio-devices = { path = "../virtio-devices", default-features = false }
 vm-allocator = { path = "../vm-allocator" }
