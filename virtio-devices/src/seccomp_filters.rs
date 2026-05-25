@@ -4,6 +4,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(feature = "block")]
 use block::{BLKDISCARD, BLKZEROOUT};
 use libc::{FIONBIO, TIOCGWINSZ, TUNSETOFFLOAD};
 use seccompiler::SeccompCmpOp::Eq;
@@ -132,12 +133,26 @@ fn virtio_block_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
 }
 
 fn create_virtio_block_ioctl_seccomp_rule() -> Vec<SeccompRule> {
-    or![
-        and![Cond::new(1, ArgLen::Dword, Eq, BLKDISCARD as _).unwrap()],
-        and![Cond::new(1, ArgLen::Dword, Eq, BLKZEROOUT as _).unwrap()],
+    #[cfg(not(any(feature = "block", feature = "sev_snp")))]
+    {
+        Vec::new()
+    }
+    #[cfg(any(feature = "block", feature = "sev_snp"))]
+    {
+        let mut rules = Vec::new();
+        #[cfg(feature = "block")]
+        {
+            rules.push(and![
+                Cond::new(1, ArgLen::Dword, Eq, BLKDISCARD as _).unwrap()
+            ]);
+            rules.push(and![
+                Cond::new(1, ArgLen::Dword, Eq, BLKZEROOUT as _).unwrap()
+            ]);
+        }
         #[cfg(feature = "sev_snp")]
-        mshv_sev_snp_ioctl_seccomp_rule(),
-    ]
+        rules.push(mshv_sev_snp_ioctl_seccomp_rule());
+        rules
+    }
 }
 
 fn virtio_console_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
