@@ -7,7 +7,7 @@ version = "0.1.0"
 
 [features]
 dbus_api = ["blocking", "futures", "zbus"]
-default = ["virtio-default-devices"]
+default = ["block-default-formats", "virtio-default-devices"]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
@@ -66,13 +66,18 @@ virtio-vdpa = ["virtio-devices/vdpa"]
 virtio-vhost-user = ["virtio-devices/vhost-user"]
 virtio-vsock = ["virtio-devices/vsock"]
 virtio-watchdog = ["virtio-devices/watchdog"]
+block-default-formats = ["block-raw", "block-qcow2", "block-vhd", "block-vhdx"]
+block-qcow2 = ["block/qcow2"]
+block-raw = ["block/raw"]
+block-vhd = ["block/vhd"]
+block-vhdx = ["block/vhdx"]
 
 [dependencies]
 acpi_tables = { workspace = true }
 anyhow = { workspace = true }
 arch = { path = "../arch" }
 bitflags = { workspace = true }
-block = { path = "../block" }
+block = { path = "../block", default-features = false }
 blocking = { version = "1.6.2", optional = true }
 cfg-if = { workspace = true }
 clap = { workspace = true }

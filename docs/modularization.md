@@ -53,12 +53,35 @@ The VMM device creation paths are partially feature-gated. A minimal KVM build
 with only block and net now compiles:
 
 ```bash
-cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net
+cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net,block-raw
 ```
 
 When a disabled virtio device is requested through a still-visible runtime path,
 the VMM returns `VirtioFeatureDisabled(...)` instead of relying on the device
 implementation being compiled in.
+
+The block crate now has default-on image-format features:
+
+- `raw`
+- `qcow2`
+- `vhd`
+- `vhdx`
+
+These are forwarded through `vmm` and `cloud-hypervisor` as:
+
+- `block-raw`
+- `block-qcow2`
+- `block-vhd`
+- `block-vhdx`
+- `block-default-formats`
+
+This allows a virtio-block build to keep only the disk image formats needed by a
+specific deployment. For example, a block/net KVM build with only raw disk image
+support can be built with:
+
+```bash
+cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net,block-raw
+```
 
 ## Further Modularization Candidates
 
@@ -73,6 +96,9 @@ alongside that work.
 Configuration structs, fields, and parsers can be further gated. Types such as
 `DiskConfig`, `NetConfig`, `PmemConfig`, `VsockConfig`, `VdpaConfig`, and related
 parsers still exist mostly unconditionally.
+
+Disk image type help text and config validation can be refined further so
+disabled block image formats are not advertised in `image_type=<...>` syntax.
 
 Minimal builds currently compile but can produce warning noise from unused
 imports, variables, constants, and helper functions when device features are

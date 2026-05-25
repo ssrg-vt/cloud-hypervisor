@@ -38,7 +38,7 @@ watchdog = []
 
 [dependencies]
 anyhow = { workspace = true }
-block = { path = "../block", optional = true }
+block = { path = "../block", default-features = false, optional = true }
 byteorder = { workspace = true }
 epoll = { workspace = true }
 event_monitor = { path = "../event_monitor" }

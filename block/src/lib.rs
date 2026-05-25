@@ -14,30 +14,40 @@ pub mod disk_file;
 pub mod error;
 pub mod factory;
 pub mod fcntl;
+#[cfg(feature = "vhd")]
 pub mod fixed_vhd;
-#[cfg(feature = "io_uring")]
+#[cfg(all(feature = "vhd", feature = "io_uring"))]
 /// Enabled with the `"io_uring"` feature
 pub mod fixed_vhd_async;
+#[cfg(feature = "vhd")]
 pub mod fixed_vhd_disk;
+#[cfg(feature = "vhd")]
 pub mod fixed_vhd_sync;
+#[cfg(feature = "qcow2")]
 pub mod qcow;
-#[cfg(feature = "io_uring")]
+#[cfg(all(feature = "qcow2", feature = "io_uring"))]
 pub(crate) mod qcow_async;
+#[cfg(feature = "qcow2")]
 pub(crate) mod qcow_common;
+#[cfg(feature = "qcow2")]
 pub mod qcow_disk;
+#[cfg(feature = "qcow2")]
 pub(crate) mod qcow_sync;
 #[cfg(feature = "io_uring")]
 pub(crate) mod raw_async;
 pub(crate) mod raw_async_aio;
 #[cfg(test)]
 mod raw_async_io_tests;
+#[cfg(feature = "raw")]
 pub mod raw_disk;
 pub(crate) mod raw_sync;
 mod request;
 mod sparse;
 pub use sparse::{BLKDISCARD, BLKZEROOUT};
 pub mod vhd;
+#[cfg(feature = "vhdx")]
 pub mod vhdx;
+#[cfg(feature = "vhdx")]
 pub mod vhdx_sync;
 
 use std::alloc::{Layout, alloc_zeroed};
@@ -72,6 +82,7 @@ use vmm_sys_util::{aio, ioctl_io_nr, ioctl_ior_nr};
 use crate::async_io::{AsyncIoError, AsyncIoResult};
 use crate::error::{BlockError, BlockErrorKind, BlockResult, ErrorOp};
 use crate::request::{DEFAULT_DESCRIPTOR_VEC_SIZE, SECTOR_SIZE};
+#[cfg(feature = "vhdx")]
 use crate::vhdx::VhdxError;
 
 #[derive(Error, Debug)]
@@ -91,20 +102,24 @@ pub enum Error {
     #[error("Failed to detect image type")]
     DetectImageType(#[source] std::io::Error),
     #[error("Failure in fixed vhd")]
+    #[cfg(feature = "vhd")]
     FixedVhdError(#[source] std::io::Error),
     #[error("Getting a block's metadata failed")]
     GetFileMetadata(#[source] std::io::Error),
     #[error("The requested operation would cause a seek beyond disk end")]
     InvalidOffset,
     #[error("Failure in qcow")]
+    #[cfg(feature = "qcow2")]
     QcowError(#[source] qcow::Error),
     #[error("Failure in raw file")]
+    #[cfg(feature = "qcow2")]
     RawFileError(#[source] std::io::Error),
     #[error("The requested operation does not support multiple descriptors")]
     TooManyDescriptors,
     #[error("Request contains too many segments ({0}, max {MAX_DISCARD_WRITE_ZEROES_SEG})")]
     TooManySegments(u32),
     #[error("Failure in vhdx")]
+    #[cfg(feature = "vhdx")]
     VhdxError(#[source] VhdxError),
 }
 
