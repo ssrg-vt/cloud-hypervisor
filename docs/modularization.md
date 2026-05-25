@@ -1,0 +1,109 @@
+# Modularization Notes
+
+This document tracks the current modularization work on the `modular_components`
+branch and the remaining areas that can be split into smaller build-time
+features.
+
+## Modularized So Far
+
+The `virtio-devices` crate now has default-on feature gates for these device
+families:
+
+- `balloon`
+- `block`
+- `console`
+- `iommu`
+- `mem`
+- `net`
+- `pmem`
+- `rng`
+- `vdpa`
+- `vhost-user`
+- `vsock`
+- `watchdog`
+
+Some `virtio-devices` dependencies are optional and only enabled by the relevant
+device features:
+
+- `block` is enabled by block and vhost-user support.
+- `net_util` is enabled by net and vhost-user support.
+- `vhost` is enabled by vDPA and vhost-user support.
+
+The `vmm` crate exposes matching top-level feature aliases:
+
+- `virtio-balloon`
+- `virtio-block`
+- `virtio-console`
+- `virtio-iommu`
+- `virtio-mem`
+- `virtio-net`
+- `virtio-pmem`
+- `virtio-rng`
+- `virtio-vdpa`
+- `virtio-vhost-user`
+- `virtio-vsock`
+- `virtio-watchdog`
+- `virtio-default-devices`
+
+The `cloud-hypervisor` crate forwards the same `virtio-*` feature names to
+`vmm`. The default build still enables the normal full device set through
+`virtio-default-devices`.
+
+The VMM device creation paths are partially feature-gated. A minimal KVM build
+with only block and net now compiles:
+
+```bash
+cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net
+```
+
+When a disabled virtio device is requested through a still-visible runtime path,
+the VMM returns `VirtioFeatureDisabled(...)` instead of relying on the device
+implementation being compiled in.
+
+## Further Modularization Candidates
+
+The CLI surface can be feature-gated so options for disabled devices are hidden,
+for example `--balloon`, `--rng`, `--pmem`, `--vdpa`, `--vsock`, `--fs`, and
+related options.
+
+The API and hotplug surface can be feature-gated so requests for disabled device
+families are removed or rejected earlier. The OpenAPI document should be updated
+alongside that work.
+
+Configuration structs, fields, and parsers can be further gated. Types such as
+`DiskConfig`, `NetConfig`, `PmemConfig`, `VsockConfig`, `VdpaConfig`, and related
+parsers still exist mostly unconditionally.
+
+Minimal builds currently compile but can produce warning noise from unused
+imports, variables, constants, and helper functions when device features are
+disabled. These warnings should be cleaned up.
+
+Other VMM components can be made optional:
+
+- VFIO
+- VFIO-user
+- TPM
+- Landlock
+- Seccomp
+- D-Bus API
+- HTTP API
+- Migration
+- Snapshot and restore
+- NUMA
+- ACPI hotplug
+- Serial, console, and debug-console support
+- `fw_cfg`
+- `pvmemcontrol`
+- `ivshmem`
+
+Architecture and platform support can be split more deeply:
+
+- KVM
+- MSHV
+- TDX
+- SEV-SNP
+- IGVM
+
+Dependency-level shrinking remains a separate pass. Even a block/net-only build
+still includes broad VMM infrastructure because many higher-level modules are not
+yet independently gated.
