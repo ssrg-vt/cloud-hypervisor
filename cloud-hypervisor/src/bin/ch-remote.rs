@@ -22,6 +22,7 @@ use clap::{Arg, ArgMatches, Command};
 use log::error;
 use option_parser::{ByteSized, ByteSizedParseError};
 use thiserror::Error;
+#[cfg(feature = "snapshot-restore")]
 use vmm::config::RestoreConfig;
 use vmm::vm_config::{
     DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PmemConfig,
@@ -63,6 +64,7 @@ enum Error {
     AddVdpaConfig(#[source] vmm::config::Error),
     #[error("Error parsing vsock syntax")]
     AddVsockConfig(#[source] vmm::config::Error),
+    #[cfg(feature = "snapshot-restore")]
     #[error("Error parsing restore syntax")]
     Restore(#[source] vmm::config::Error),
     #[error("Error reading from stdin")]
@@ -71,6 +73,7 @@ enum Error {
     ReadingFile(#[source] std::io::Error),
     #[error("Invalid disk size")]
     InvalidDiskSize(#[source] ByteSizedParseError),
+    #[cfg(feature = "migration")]
     #[error("Error parsing send migration configuration")]
     SendMigrationConfig(#[from] vmm::api::VmSendMigrationConfigError),
 }
@@ -110,11 +113,15 @@ trait DBusApi1 {
     fn vm_remove_device(&self, vm_remove_device: &str) -> zbus::Result<()>;
     fn vm_resize(&self, vm_resize: &str) -> zbus::Result<()>;
     fn vm_resize_zone(&self, vm_resize_zone: &str) -> zbus::Result<()>;
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(&self, restore_config: &str) -> zbus::Result<()>;
+    #[cfg(feature = "migration")]
     fn vm_receive_migration(&self, receive_migration_data: &str) -> zbus::Result<()>;
+    #[cfg(feature = "migration")]
     fn vm_send_migration(&self, receive_migration_data: &str) -> zbus::Result<()>;
     fn vm_resume(&self) -> zbus::Result<()>;
     fn vm_shutdown(&self) -> zbus::Result<()>;
+    #[cfg(feature = "snapshot-restore")]
     fn vm_snapshot(&self, vm_snapshot_config: &str) -> zbus::Result<()>;
 }
 
@@ -242,16 +249,19 @@ impl<'a> DBusApi1ProxyBlocking<'a> {
             .map_err(Error::DBusApiClient)
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn api_vm_restore(&self, restore_config: &str) -> ApiResult {
         self.vm_restore(restore_config)
             .map_err(Error::DBusApiClient)
     }
 
+    #[cfg(feature = "migration")]
     fn api_vm_receive_migration(&self, receive_migration_data: &str) -> ApiResult {
         self.vm_receive_migration(receive_migration_data)
             .map_err(Error::DBusApiClient)
     }
 
+    #[cfg(feature = "migration")]
     fn api_vm_send_migration(&self, send_migration_data: &str) -> ApiResult {
         self.vm_send_migration(send_migration_data)
             .map_err(Error::DBusApiClient)
@@ -265,6 +275,7 @@ impl<'a> DBusApi1ProxyBlocking<'a> {
         self.vm_shutdown().map_err(Error::DBusApiClient)
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn api_vm_snapshot(&self, vm_snapshot_config: &str) -> ApiResult {
         self.vm_snapshot(vm_snapshot_config)
             .map_err(Error::DBusApiClient)
@@ -483,6 +494,7 @@ fn rest_api_do_command(matches: &ArgMatches, socket: &mut UnixStream) -> ApiResu
             simple_api_command(socket, "PUT", "add-vsock", Some(&vsock_config))
                 .map_err(Error::HttpApiClient)
         }
+        #[cfg(feature = "snapshot-restore")]
         Some("snapshot") => {
             let snapshot_config = snapshot_config(
                 matches
@@ -494,6 +506,7 @@ fn rest_api_do_command(matches: &ArgMatches, socket: &mut UnixStream) -> ApiResu
             simple_api_command(socket, "PUT", "snapshot", Some(&snapshot_config))
                 .map_err(Error::HttpApiClient)
         }
+        #[cfg(feature = "snapshot-restore")]
         Some("restore") => {
             let (restore_config, fds) = restore_config(
                 matches
@@ -516,6 +529,7 @@ fn rest_api_do_command(matches: &ArgMatches, socket: &mut UnixStream) -> ApiResu
             simple_api_command(socket, "PUT", "coredump", Some(&coredump_config))
                 .map_err(Error::HttpApiClient)
         }
+        #[cfg(feature = "migration")]
         Some("send-migration") => {
             let send_migration_data = send_migration_data(
                 matches
@@ -527,6 +541,7 @@ fn rest_api_do_command(matches: &ArgMatches, socket: &mut UnixStream) -> ApiResu
             simple_api_command(socket, "PUT", "send-migration", Some(&send_migration_data))
                 .map_err(Error::HttpApiClient)
         }
+        #[cfg(feature = "migration")]
         Some("receive-migration") => {
             let receive_migration_data = receive_migration_data(
                 matches
@@ -706,6 +721,7 @@ fn dbus_api_do_command(matches: &ArgMatches, proxy: &DBusApi1ProxyBlocking<'_>) 
             )?;
             proxy.api_vm_add_vsock(&vsock_config)
         }
+        #[cfg(feature = "snapshot-restore")]
         Some("snapshot") => {
             let snapshot_config = snapshot_config(
                 matches
@@ -716,6 +732,7 @@ fn dbus_api_do_command(matches: &ArgMatches, proxy: &DBusApi1ProxyBlocking<'_>) 
             );
             proxy.api_vm_snapshot(&snapshot_config)
         }
+        #[cfg(feature = "snapshot-restore")]
         Some("restore") => {
             let (restore_config, _fds) = restore_config(
                 matches
@@ -736,6 +753,7 @@ fn dbus_api_do_command(matches: &ArgMatches, proxy: &DBusApi1ProxyBlocking<'_>) 
             );
             proxy.api_vm_coredump(&coredump_config)
         }
+        #[cfg(feature = "migration")]
         Some("send-migration") => {
             let send_migration_data = send_migration_data(
                 matches
@@ -746,6 +764,7 @@ fn dbus_api_do_command(matches: &ArgMatches, proxy: &DBusApi1ProxyBlocking<'_>) 
             )?;
             proxy.api_vm_send_migration(&send_migration_data)
         }
+        #[cfg(feature = "migration")]
         Some("receive-migration") => {
             let receive_migration_data = receive_migration_data(
                 matches
@@ -909,6 +928,7 @@ fn add_vsock_config(config: &str) -> Result<String, Error> {
     Ok(vsock_config)
 }
 
+#[cfg(feature = "snapshot-restore")]
 fn snapshot_config(url: &str) -> String {
     let snapshot_config = vmm::api::VmSnapshotConfig {
         destination_url: String::from(url),
@@ -917,6 +937,7 @@ fn snapshot_config(url: &str) -> String {
     serde_json::to_string(&snapshot_config).unwrap()
 }
 
+#[cfg(feature = "snapshot-restore")]
 fn restore_config(config: &str) -> Result<(String, Vec<i32>), Error> {
     let mut restore_config = RestoreConfig::parse(config).map_err(Error::Restore)?;
     // RestoreConfig is modified on purpose to take out the file descriptors.
@@ -941,6 +962,7 @@ fn coredump_config(destination_url: &str) -> String {
     serde_json::to_string(&coredump_config).unwrap()
 }
 
+#[cfg(feature = "migration")]
 fn receive_migration_data(url: &str) -> String {
     let receive_migration_data = vmm::api::VmReceiveMigrationData {
         receiver_url: url.to_owned(),
@@ -949,6 +971,7 @@ fn receive_migration_data(url: &str) -> String {
     serde_json::to_string(&receive_migration_data).unwrap()
 }
 
+#[cfg(feature = "migration")]
 fn send_migration_data(config: &str) -> Result<String, Error> {
     let send_migration_data =
         vmm::api::VmSendMigrationData::parse(config).map_err(Error::SendMigrationConfig)?;
@@ -1064,6 +1087,7 @@ fn get_cli_commands_sorted() -> Box<[Command]> {
         Command::new("ping").about("Ping the VMM to check for API server availability"),
         Command::new("power-button").about("Trigger a power button in the VM"),
         Command::new("reboot").about("Reboot the VM"),
+        #[cfg(feature = "migration")]
         Command::new("receive-migration")
             .about("Receive a VM migration")
             .arg(
@@ -1122,6 +1146,7 @@ fn get_cli_commands_sorted() -> Box<[Command]> {
                     .help("New memory zone size in bytes (supports K/M/G suffix)")
                     .num_args(1),
             ),
+        #[cfg(feature = "snapshot-restore")]
         Command::new("restore")
             .about("Restore VM from a snapshot")
             .arg(
@@ -1130,6 +1155,7 @@ fn get_cli_commands_sorted() -> Box<[Command]> {
                     .help(RestoreConfig::SYNTAX),
             ),
         Command::new("resume").about("Resume the VM"),
+        #[cfg(feature = "migration")]
         Command::new("send-migration")
             .about("Initiate a VM migration")
             .arg(
@@ -1139,6 +1165,7 @@ fn get_cli_commands_sorted() -> Box<[Command]> {
             ),
         Command::new("shutdown").about("Shutdown the VM"),
         Command::new("shutdown-vmm").about("Shutdown the VMM"),
+        #[cfg(feature = "snapshot-restore")]
         Command::new("snapshot")
             .about("Create a snapshot from VM")
             .arg(

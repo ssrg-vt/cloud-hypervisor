@@ -14,8 +14,10 @@ default = [
   "console-devices",
   "http_api",
   "landlock",
+  "migration",
   "numa",
   "seccomp",
+  "snapshot-restore",
   "tpm",
   "vfio-kvm",
   "vfio-user",
@@ -42,6 +44,7 @@ mshv = [
   "virtio-devices/mshv",
   "vm-device/mshv",
 ]
+migration = []
 numa = []
 pvmemcontrol = ["devices/pvmemcontrol"]
 seccomp = ["dep:seccompiler", "virtio-devices/seccomp"]
@@ -51,6 +54,7 @@ sev_snp = [
   "igvm_defs",
   "virtio-devices/sev_snp",
 ]
+snapshot-restore = []
 tdx = ["arch/tdx", "hypervisor/tdx"]
 tpm = ["devices/tpm"]
 tracing = ["tracer/tracing"]

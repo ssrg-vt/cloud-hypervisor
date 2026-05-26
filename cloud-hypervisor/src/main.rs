@@ -27,7 +27,9 @@ use vmm::api::ApiAction;
 use vmm::api::dbus::{DBusApiOptions, dbus_api_graceful_shutdown};
 #[cfg(feature = "http_api")]
 use vmm::api::http::http_api_graceful_shutdown;
-use vmm::config::{RestoreConfig, VmParams};
+#[cfg(feature = "snapshot-restore")]
+use vmm::config::RestoreConfig;
+use vmm::config::VmParams;
 #[cfg(feature = "landlock")]
 use vmm::landlock::{Landlock, LandlockError};
 use vmm::seccomp::SeccompAction;
@@ -81,8 +83,10 @@ enum Error {
     VmCreate(#[source] vmm::api::ApiError),
     #[error("Error booting VM")]
     VmBoot(#[source] vmm::api::ApiError),
+    #[cfg(feature = "snapshot-restore")]
     #[error("Error restoring VM")]
     VmRestore(#[source] vmm::api::ApiError),
+    #[cfg(feature = "snapshot-restore")]
     #[error("Error parsing restore")]
     ParsingRestore(#[source] vmm::config::Error),
     #[error("Failed to join on VMM thread: {0:?}")]
@@ -420,6 +424,7 @@ fn get_cli_options_sorted(
             .num_args(1..)
             .action(ArgAction::Append)
             .group("vm-config"),
+        #[cfg(feature = "snapshot-restore")]
         Arg::new("restore")
             .long("restore")
             .help(RestoreConfig::SYNTAX)
@@ -779,14 +784,17 @@ fn start_vmm(
             vmm::api::VmBoot
                 .send(api_evt.try_clone().unwrap(), sender, ())
                 .map_err(Error::VmBoot)?;
-        } else if let Some(restore_params) = cmd_arguments.get_one::<String>("restore") {
-            vmm::api::VmRestore
-                .send(
-                    api_evt.try_clone().unwrap(),
-                    api_request_sender,
-                    RestoreConfig::parse(restore_params).map_err(Error::ParsingRestore)?,
-                )
-                .map_err(Error::VmRestore)?;
+        } else {
+            #[cfg(feature = "snapshot-restore")]
+            if let Some(restore_params) = cmd_arguments.get_one::<String>("restore") {
+                vmm::api::VmRestore
+                    .send(
+                        api_evt.try_clone().unwrap(),
+                        api_request_sender,
+                        RestoreConfig::parse(restore_params).map_err(Error::ParsingRestore)?,
+                    )
+                    .map_err(Error::VmRestore)?;
+            }
         }
 
         Ok(())

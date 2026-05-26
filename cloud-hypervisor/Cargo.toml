@@ -54,8 +54,10 @@ default = [
   "io_uring",
   "kvm",
   "landlock",
+  "migration",
   "numa",
   "seccomp",
+  "snapshot-restore",
   "tpm",
   "vfio-kvm",
   "vfio-user",
@@ -77,10 +79,12 @@ ivshmem = ["vmm/ivshmem"]
 kvm = ["vmm/kvm"]
 landlock = ["vmm/landlock"]
 mshv = ["vmm/mshv"]
+migration = ["vmm/migration"]
 numa = ["vmm/numa"]
 pvmemcontrol = ["vmm/pvmemcontrol"]
 seccomp = ["vmm/seccomp"]
 sev_snp = ["igvm", "mshv", "vmm/sev_snp"]
+snapshot-restore = ["vmm/snapshot-restore"]
 tdx = ["vmm/tdx"]
 tpm = ["dep:tpm", "vmm/tpm"]
 tracing = ["tracer/tracing", "vmm/tracing"]

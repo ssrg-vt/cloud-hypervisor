@@ -141,6 +141,19 @@ The feature is enabled by default and forwarded from `cloud-hypervisor` to
 `vmm`. Builds without `acpi-hotplug` reject CPU hotplug and ACPI memory hotplug
 configuration during validation.
 
+Migration control APIs are now optional through the `migration` feature. The
+feature is enabled by default and forwarded from `cloud-hypervisor` to `vmm`.
+Builds without `migration` hide the `ch-remote send-migration` and
+`ch-remote receive-migration` commands, omit the matching HTTP routes, and make
+the D-Bus methods return an explicit feature-disabled error.
+
+Snapshot and restore control APIs are now optional through the
+`snapshot-restore` feature. The feature is enabled by default and forwarded from
+`cloud-hypervisor` to `vmm`. Builds without `snapshot-restore` hide
+`cloud-hypervisor --restore`, hide the `ch-remote snapshot` and
+`ch-remote restore` commands, omit the matching HTTP routes, and make the D-Bus
+methods return an explicit feature-disabled error.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -162,11 +175,6 @@ Minimal builds currently compile but can produce warning noise from unused
 imports, variables, constants, and helper functions when device features are
 disabled. These warnings should be cleaned up.
 
-Other VMM components can be made optional:
-
-- Migration
-- Snapshot and restore
-
 Architecture and platform support can be split more deeply:
 
 - KVM
@@ -178,3 +186,8 @@ Architecture and platform support can be split more deeply:
 Dependency-level shrinking remains a separate pass. Even a block/net-only build
 still includes broad VMM infrastructure because many higher-level modules are not
 yet independently gated.
+
+Migration and snapshot/restore still need a deeper dependency-level extraction.
+The `vm-migration` crate and related traits remain part of the core VMM and
+device abstractions, even when the user-facing migration and snapshot/restore
+APIs are disabled.
