@@ -3,18 +3,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
+#[cfg(feature = "migration")]
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write, stdout};
-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::io::FromRawFd;
+use std::os::unix::io::{AsRawFd, RawFd};
 use std::panic::AssertUnwindSafe;
 #[cfg(feature = "guest_debug")]
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvError, SendError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-#[cfg(not(target_arch = "riscv64"))]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{io, result, thread};
 
 use anyhow::{Context, anyhow};
@@ -30,6 +30,7 @@ use event_monitor::event;
 use landlock::LandlockError;
 use libc::{EFD_NONBLOCK, SIGINT, SIGTERM, TCSANOW, tcsetattr, termios};
 use log::{debug, error, info, trace, warn};
+#[cfg(feature = "migration")]
 use memory_manager::MemoryManagerSnapshotData;
 use pci::PciBdf;
 use serde::ser::{SerializeStruct, Serializer};
@@ -37,30 +38,36 @@ use serde::{Deserialize, Serialize};
 use signal_hook::iterator::{Handle, Signals};
 use thiserror::Error;
 use tracer::trace_scoped;
+#[cfg(feature = "migration")]
 use vm_memory::GuestMemoryAtomic;
 use vm_memory::bitmap::AtomicBitmap;
+#[cfg(feature = "migration")]
 use vm_migration::protocol::*;
-use vm_migration::{
-    MemoryMigrationContext, Migratable, MigratableError, OngoingMigrationContext, Pausable,
-    Snapshot, Snapshottable, Transportable,
-};
+#[cfg(feature = "migration")]
+use vm_migration::{MemoryMigrationContext, OngoingMigrationContext};
+use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::unblock_signal;
+#[cfg(feature = "migration")]
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 
-use crate::api::{
-    ApiRequest, ApiResponse, RequestHandler, TimeoutStrategy, VmInfoResponse,
-    VmReceiveMigrationData, VmSendMigrationData, VmmPingResponse,
-};
-use crate::config::{MemoryRestoreMode, RestoreConfig, add_to_config};
+use crate::api::{ApiRequest, ApiResponse, RequestHandler, VmInfoResponse, VmmPingResponse};
+#[cfg(feature = "migration")]
+use crate::api::{TimeoutStrategy, VmReceiveMigrationData, VmSendMigrationData};
+use crate::config::add_to_config;
+#[cfg(feature = "snapshot-restore")]
+use crate::config::{MemoryRestoreMode, RestoreConfig};
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::coredump::GuestDebuggable;
 #[cfg(feature = "landlock")]
 use crate::landlock::Landlock;
+#[cfg(feature = "migration")]
 use crate::memory_manager::MemoryManager;
-#[cfg(all(feature = "kvm", target_arch = "x86_64"))]
+#[cfg(all(feature = "snapshot-restore", feature = "kvm", target_arch = "x86_64"))]
 use crate::migration::get_vm_snapshot;
+#[cfg(feature = "snapshot-restore")]
 use crate::migration::{recv_vm_config, recv_vm_state};
+#[cfg(feature = "migration")]
 use crate::migration_transport::{
     ReceiveAdditionalConnections, ReceiveListener, SendAdditionalConnections, SocketStream,
 };
@@ -90,6 +97,7 @@ pub mod interrupt;
 pub mod landlock;
 pub mod memory_manager;
 pub mod migration;
+#[cfg(feature = "migration")]
 pub mod migration_transport;
 mod pci_segment;
 pub mod seccomp;
@@ -636,6 +644,7 @@ pub fn start_vmm_thread(
 }
 
 /// Measures the time of the callback, in case it returns `Ok`.
+#[cfg(any(feature = "migration", feature = "snapshot-restore"))]
 fn measure_ok<T, E, F>(f: F) -> result::Result<(T, Duration), E>
 where
     F: FnOnce() -> result::Result<T, E>,
@@ -646,6 +655,7 @@ where
     Ok((value, duration))
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize)]
 struct VmMigrationConfig {
     vm_config: Arc<Mutex<VmConfig>>,
@@ -703,12 +713,14 @@ pub struct Vmm {
 
 /// Just a wrapper for the data that goes into
 /// [`ReceiveMigrationState::Configured`]
+#[cfg(feature = "migration")]
 struct ReceiveMigrationConfiguredData {
     memory_manager: Arc<Mutex<MemoryManager>>,
     guest_memory: GuestMemoryAtomic<GuestMemoryMmap>,
     connections: ReceiveAdditionalConnections,
 }
 /// The receiver's state machine behind the migration protocol.
+#[cfg(feature = "migration")]
 enum ReceiveMigrationState {
     /// The connection is established and we haven't received any commands yet.
     Established,
@@ -740,6 +752,7 @@ enum ReceiveMigrationState {
     Aborted,
 }
 
+#[cfg(feature = "migration")]
 impl ReceiveMigrationState {
     fn variant_name(&self) -> &'static str {
         match self {
@@ -921,6 +934,7 @@ impl Vmm {
     }
 
     /// Try to receive a file descriptor from a socket. Returns the slot number and the file descriptor.
+    #[cfg(feature = "migration")]
     fn vm_receive_memory_fd(
         socket: &mut SocketStream,
     ) -> std::result::Result<(u32, File), MigratableError> {
@@ -943,6 +957,7 @@ impl Vmm {
     ///
     /// **Note**: This function is responsible for consuming any payloads! It also must
     /// _not_ write any response to the socket.
+    #[cfg(feature = "migration")]
     fn vm_receive_migration_step(
         &mut self,
         socket: &mut SocketStream,
@@ -1086,6 +1101,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_config<T>(
         &mut self,
         req: &Request,
@@ -1176,6 +1192,7 @@ impl Vmm {
     /// Receives the final VM state (devices, vCPUs) and restores the VM.
     ///
     /// Measures the time for each step.
+    #[cfg(feature = "migration")]
     fn vm_receive_state<T>(
         &mut self,
         req: &Request,
@@ -1268,6 +1285,7 @@ impl Vmm {
     ///
     /// This returns as soon as the precopy migration indicates it is converged
     /// (e.g., reasonably small downtime) is reached.
+    #[cfg(feature = "migration")]
     fn do_memory_iterations(
         vm: &mut Vm,
         socket: &mut SocketStream,
@@ -1343,6 +1361,7 @@ impl Vmm {
     ///   dirty-page iteration.
     /// * `Err(_)` – the timeout was reached and [`TimeoutStrategy::Cancel`]
     ///   is in effect.
+    #[cfg(feature = "migration")]
     fn is_precopy_converged(
         ctx: &MemoryMigrationContext,
         send_data_migration: &VmSendMigrationData,
@@ -1414,6 +1433,7 @@ impl Vmm {
     /// [`OngoingMigrationContext`].
     ///
     /// [finalized]: MemoryMigrationContext::finalize
+    #[cfg(feature = "migration")]
     fn do_memory_migration(
         vm: &mut Vm,
         socket: &mut SocketStream,
@@ -1460,6 +1480,7 @@ impl Vmm {
     }
 
     /// Performs a migration including all its phases.
+    #[cfg(feature = "migration")]
     fn send_migration(
         vm: &mut Vm,
         #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
@@ -1620,7 +1641,11 @@ impl Vmm {
         vm.complete_migration()
     }
 
-    #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
+    #[cfg(all(
+        any(feature = "migration", feature = "snapshot-restore"),
+        feature = "kvm",
+        target_arch = "x86_64"
+    ))]
     fn vm_check_cpuid_compatibility(
         &self,
         src_vm_config: &Arc<Mutex<VmConfig>>,
@@ -1661,6 +1686,7 @@ impl Vmm {
         })
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(
         &mut self,
         source_url: &str,
@@ -1976,6 +2002,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_snapshot(&mut self, destination_url: &str) -> result::Result<(), VmError> {
         if let Some(ref mut vm) = self.vm {
             // Drain console_info so that FDs are not reused
@@ -1991,6 +2018,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(&mut self, restore_cfg: RestoreConfig) -> result::Result<(), VmError> {
         if self.vm.is_some() || self.vm_config.is_some() {
             return Err(VmError::VmAlreadyCreated);
@@ -2570,6 +2598,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_migration(
         &mut self,
         receive_data_migration: VmReceiveMigrationData,
@@ -2626,6 +2655,7 @@ impl RequestHandler for Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn vm_send_migration(
         &mut self,
         send_data_migration: VmSendMigrationData,

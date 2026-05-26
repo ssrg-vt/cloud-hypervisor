@@ -145,14 +145,19 @@ Migration control APIs are now optional through the `migration` feature. The
 feature is enabled by default and forwarded from `cloud-hypervisor` to `vmm`.
 Builds without `migration` hide the `ch-remote send-migration` and
 `ch-remote receive-migration` commands, omit the matching HTTP routes, and make
-the D-Bus methods return an explicit feature-disabled error.
+the D-Bus methods return an explicit feature-disabled error. The VMM live
+migration API actions, request-handler methods, migration transport module, and
+receive/send state-machine helpers are also omitted when the feature is
+disabled.
 
 Snapshot and restore control APIs are now optional through the
 `snapshot-restore` feature. The feature is enabled by default and forwarded from
 `cloud-hypervisor` to `vmm`. Builds without `snapshot-restore` hide
 `cloud-hypervisor --restore`, hide the `ch-remote snapshot` and
 `ch-remote restore` commands, omit the matching HTTP routes, and make the D-Bus
-methods return an explicit feature-disabled error.
+methods return an explicit feature-disabled error. The VMM snapshot/restore API
+actions, request-handler methods, restore configuration entry points, and VM
+restore helper path are also omitted when the feature is disabled.
 
 ## Further Modularization Candidates
 
@@ -187,7 +192,10 @@ Dependency-level shrinking remains a separate pass. Even a block/net-only build
 still includes broad VMM infrastructure because many higher-level modules are not
 yet independently gated.
 
-Migration and snapshot/restore still need a deeper dependency-level extraction.
-The `vm-migration` crate and related traits remain part of the core VMM and
-device abstractions, even when the user-facing migration and snapshot/restore
-APIs are disabled.
+The remaining migration-related dependency split is the trait layer. The
+`vm-migration` crate still provides core lifecycle and state traits such as
+`Pausable`, `Snapshottable`, `Transportable`, `Snapshot`, and
+`MigratableError`; these are used by devices, PCI, the VM, memory manager,
+debugging, and coredump paths even when live migration and snapshot/restore APIs
+are disabled. Fully removing that crate from minimal builds requires splitting
+those core lifecycle traits from live migration protocol and transport types.
