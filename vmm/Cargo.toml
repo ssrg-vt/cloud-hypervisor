@@ -12,6 +12,8 @@ default = [
   "http_api",
   "landlock",
   "tpm",
+  "vfio-kvm",
+  "vfio-user",
   "virtio-default-devices",
 ]
 dhat-heap = ["dhat"] # For heap profiling
@@ -24,10 +26,7 @@ ivshmem = ["devices/ivshmem"]
 kvm = [
   "arch/kvm",
   "hypervisor/kvm",
-  "iommufd-ioctls",
   "pci/kvm",
-  "vfio-ioctls/kvm",
-  "vfio-ioctls/vfio_cdev",
   "virtio-devices/kvm",
   "vm-device/kvm",
 ]
@@ -35,7 +34,6 @@ landlock = ["dep:landlock"]
 mshv = [
   "hypervisor/mshv",
   "pci/mshv",
-  "vfio-ioctls/mshv",
   "virtio-devices/mshv",
   "vm-device/mshv",
 ]
@@ -49,6 +47,27 @@ sev_snp = [
 tdx = ["arch/tdx", "hypervisor/tdx"]
 tpm = ["devices/tpm"]
 tracing = ["tracer/tracing"]
+vfio = [
+  "dep:iommufd-ioctls",
+  "dep:vfio-ioctls",
+  "pci/vfio",
+  "vfio-ioctls/vfio_cdev",
+]
+vfio-user = ["dep:vfio_user", "pci/vfio-user"]
+vfio-kvm = [
+  "vfio",
+  "hypervisor/vfio-kvm",
+  "pci/vfio-kvm",
+  "vfio-ioctls/kvm",
+  "vm-device/vfio-kvm",
+]
+vfio-mshv = [
+  "vfio",
+  "hypervisor/vfio-mshv",
+  "pci/vfio-mshv",
+  "vfio-ioctls/mshv",
+  "vm-device/vfio-mshv",
+]
 virtio-balloon = ["virtio-devices/balloon"]
 virtio-block = ["virtio-devices/block"]
 virtio-console = ["virtio-devices/console"]
@@ -126,8 +145,8 @@ signal-hook = { workspace = true }
 thiserror = { workspace = true }
 tracer = { path = "../tracer" }
 uuid = { workspace = true }
-vfio-ioctls = { workspace = true, default-features = false }
-vfio_user = { workspace = true }
+vfio-ioctls = { workspace = true, default-features = false, optional = true }
+vfio_user = { workspace = true, optional = true }
 vhost = { workspace = true, features = ["vhost-kern"] }
 virtio-bindings = { workspace = true }
 virtio-devices = { path = "../virtio-devices", default-features = false }

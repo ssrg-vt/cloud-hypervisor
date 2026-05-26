@@ -7,11 +7,13 @@ rust-version.workspace = true
 version = "0.1.0"
 
 [features]
-kvm = ["kvm-bindings", "kvm-ioctls", "vfio-ioctls/kvm"]
-mshv = ["mshv-bindings", "mshv-ioctls", "mshv_emulator", "vfio-ioctls/mshv"]
+kvm = ["kvm-bindings", "kvm-ioctls"]
+mshv = ["mshv-bindings", "mshv-ioctls", "mshv_emulator"]
 mshv_emulator = ["iced-x86", "mshv-bindings"]
 sev_snp = ["igvm", "igvm_defs"]
 tdx = []
+vfio-kvm = ["dep:vfio-ioctls", "vfio-ioctls/kvm"]
+vfio-mshv = ["dep:vfio-ioctls", "vfio-ioctls/mshv"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -38,7 +40,7 @@ serde_with = { workspace = true, default-features = false, features = [
   "macros",
 ] }
 thiserror = { workspace = true }
-vfio-ioctls = { workspace = true, default-features = false }
+vfio-ioctls = { workspace = true, default-features = false, optional = true }
 vm-memory = { workspace = true, features = [
   "backend-atomic",
   "backend-bitmap",

@@ -396,6 +396,10 @@ pub fn feature_list() -> Vec<String> {
         "tpm".to_string(),
         #[cfg(feature = "tracing")]
         "tracing".to_string(),
+        #[cfg(feature = "vfio")]
+        "vfio".to_string(),
+        #[cfg(feature = "vfio-user")]
+        "vfio-user".to_string(),
         #[cfg(feature = "ivshmem")]
         "ivshmem".to_string(),
         #[cfg(feature = "virtio-balloon")]

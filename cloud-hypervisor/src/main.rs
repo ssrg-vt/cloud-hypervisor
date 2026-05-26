@@ -31,6 +31,8 @@ use vmm::config::{RestoreConfig, VmParams};
 #[cfg(feature = "landlock")]
 use vmm::landlock::{Landlock, LandlockError};
 use vmm::vm_config;
+#[cfg(feature = "vfio")]
+use vmm::vm_config::DeviceConfig;
 #[cfg(feature = "fw_cfg")]
 use vmm::vm_config::FwCfgConfig;
 #[cfg(feature = "ivshmem")]
@@ -39,10 +41,12 @@ use vmm::vm_config::IvshmemConfig;
 use vmm::vm_config::LandlockConfig;
 #[cfg(feature = "tpm")]
 use vmm::vm_config::TpmConfig;
+#[cfg(feature = "vfio-user")]
+use vmm::vm_config::UserDeviceConfig;
 use vmm::vm_config::{
-    BalloonConfig, ConsoleConfig, DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig,
-    NetConfig, NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig,
-    RngConfig, SerialConfig, UserDeviceConfig, VdpaConfig, VmConfig, VsockConfig,
+    BalloonConfig, ConsoleConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig,
+    NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig,
+    SerialConfig, VdpaConfig, VmConfig, VsockConfig,
 };
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
@@ -218,6 +222,7 @@ fn get_cli_options_sorted(
             .help("Debug console: off|pty|tty|file=<path>,iobase=<port in hex>")
             .default_value("off,iobase=0xe9")
             .group("vm-config"),
+        #[cfg(feature = "vfio")]
         Arg::new("device")
             .long("device")
             .help(DeviceConfig::SYNTAX)
@@ -434,6 +439,7 @@ fn get_cli_options_sorted(
             .num_args(1)
             .help(TpmConfig::SYNTAX)
             .group("vm-config"),
+        #[cfg(feature = "vfio-user")]
         Arg::new("user-device")
             .long("user-device")
             .help(UserDeviceConfig::SYNTAX)

@@ -53,6 +53,8 @@ default = [
   "kvm",
   "landlock",
   "tpm",
+  "vfio-kvm",
+  "vfio-user",
   "virtio-default-devices",
 ]
 block-default-formats = ["block-raw", "block-qcow2", "block-vhd", "block-vhdx"]
@@ -75,6 +77,10 @@ sev_snp = ["igvm", "mshv", "vmm/sev_snp"]
 tdx = ["vmm/tdx"]
 tpm = ["dep:tpm", "vmm/tpm"]
 tracing = ["tracer/tracing", "vmm/tracing"]
+vfio = ["vmm/vfio"]
+vfio-user = ["vmm/vfio-user"]
+vfio-kvm = ["vfio", "vmm/vfio-kvm"]
+vfio-mshv = ["vfio", "vmm/vfio-mshv"]
 virtio-balloon = ["vmm/virtio-balloon"]
 virtio-block = ["vmm/virtio-block"]
 virtio-console = ["vmm/virtio-console"]

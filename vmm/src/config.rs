@@ -535,12 +535,18 @@ impl<'a> VmParams<'a> {
         let pmem: Option<Vec<&str>> = args
             .get_many::<String>("pmem")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(feature = "vfio")]
         let devices: Option<Vec<&str>> = args
             .get_many::<String>("device")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "vfio"))]
+        let devices = None;
+        #[cfg(feature = "vfio-user")]
         let user_devices: Option<Vec<&str>> = args
             .get_many::<String>("user-device")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "vfio-user"))]
+        let user_devices = None;
         let vdpa: Option<Vec<&str>> = args
             .get_many::<String>("vdpa")
             .map(|x| x.map(|y| y as &str).collect());

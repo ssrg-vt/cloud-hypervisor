@@ -66,24 +66,26 @@ use event_monitor::event;
 use hypervisor::IoEventAddress;
 #[cfg(target_arch = "aarch64")]
 use hypervisor::arch::aarch64::regs::AARCH64_PMU_IRQ;
-#[cfg(feature = "kvm")]
+#[cfg(all(feature = "kvm", feature = "vfio"))]
 use iommufd_ioctls::IommuFd;
 use libc::{
     MAP_NORESERVE, MAP_PRIVATE, MAP_SHARED, O_TMPFILE, PROT_READ, PROT_WRITE, TCSANOW, tcsetattr,
     termios,
 };
 use log::{debug, error, info, warn};
-use pci::{
-    DeviceRelocation, MmioRegion, PciBarRegionType, PciBdf, PciDevice, VfioDmaMapping,
-    VfioPciDevice, VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError,
-};
+use pci::{DeviceRelocation, PciBarRegionType, PciBdf, PciDevice};
+#[cfg(feature = "vfio")]
+use pci::{MmioRegion, VfioDmaMapping, VfioPciDevice};
+#[cfg(feature = "vfio-user")]
+use pci::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
 use rate_limiter::group::RateLimiterGroup;
 use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracer::trace_scoped;
-#[cfg(feature = "kvm")]
+#[cfg(all(feature = "kvm", feature = "vfio"))]
 use vfio_ioctls::VfioIommufd;
+#[cfg(feature = "vfio")]
 use vfio_ioctls::{VfioContainer, VfioDevice, VfioDeviceFd, VfioOps};
 #[cfg(feature = "virtio-vdpa")]
 use virtio_devices::VdpaDmaMapping;
@@ -175,7 +177,9 @@ const VDPA_DEVICE_NAME_PREFIX: &str = "_vdpa";
 const VSOCK_DEVICE_NAME_PREFIX: &str = "_vsock";
 #[cfg(feature = "virtio-watchdog")]
 const WATCHDOG_DEVICE_NAME: &str = "__watchdog";
+#[cfg(feature = "vfio")]
 const VFIO_DEVICE_NAME_PREFIX: &str = "_vfio";
+#[cfg(feature = "vfio-user")]
 const VFIO_USER_DEVICE_NAME_PREFIX: &str = "_vfio_user";
 const VIRTIO_PCI_DEVICE_NAME_PREFIX: &str = "_virtio-pci";
 
@@ -387,31 +391,37 @@ pub enum DeviceManagerError {
     GetPtyPeer(#[source] vmm_sys_util::errno::Error),
 
     /// Cannot create iommufd
-    #[cfg(feature = "kvm")]
+    #[cfg(all(feature = "kvm", feature = "vfio"))]
     #[error("Cannot create iommufd")]
     IommufdCreate(#[source] iommufd_ioctls::IommufdError),
 
     /// iommufd is not supported
+    #[cfg(feature = "vfio")]
     #[error("iommufd is not supported without the kvm feature")]
     IommufdNotSupported,
 
     /// Cannot create a VFIO device
+    #[cfg(feature = "vfio")]
     #[error("Cannot create a VFIO device")]
     VfioCreate(#[source] vfio_ioctls::VfioError),
 
     /// Cannot create a VFIO PCI device
+    #[cfg(feature = "vfio")]
     #[error("Cannot create a VFIO PCI device")]
     VfioPciCreate(#[source] pci::VfioPciError),
 
     /// Failed to map VFIO MMIO region.
+    #[cfg(feature = "vfio")]
     #[error("Failed to map VFIO MMIO region")]
     VfioMapRegion(#[source] pci::VfioPciError),
 
     /// Failed to DMA map VFIO device.
+    #[cfg(feature = "vfio")]
     #[error("Failed to DMA map VFIO device")]
     VfioDmaMap(#[source] vfio_ioctls::VfioError),
 
     /// Failed to DMA unmap VFIO device.
+    #[cfg(feature = "vfio")]
     #[error("Failed to DMA unmap VFIO device")]
     VfioDmaUnmap(#[source] pci::VfioPciError),
 
@@ -542,6 +552,7 @@ pub enum DeviceManagerError {
     VirtioMemRangeAllocation,
 
     /// Failed to update guest memory for VFIO PCI device.
+    #[cfg(feature = "vfio")]
     #[error("Failed to update guest memory for VFIO PCI device")]
     UpdateMemoryForVfioPciDevice(#[source] vfio_ioctls::VfioError),
 
@@ -616,26 +627,32 @@ pub enum DeviceManagerError {
     RemoveDmaMappingHandlerVirtioMem(#[source] virtio_devices::mem::Error),
 
     /// Failed to create vfio-user client
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to create vfio-user client")]
     VfioUserCreateClient(#[source] vfio_user::Error),
 
     /// Failed to create VFIO user device
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to create VFIO user device")]
     VfioUserCreate(#[source] VfioUserPciDeviceError),
 
     /// Failed to map region from VFIO user device into guest
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to map region from VFIO user device into guest")]
     VfioUserMapRegion(#[source] VfioUserPciDeviceError),
 
     /// Failed to DMA map VFIO user device.
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to DMA map VFIO user device")]
     VfioUserDmaMap(#[source] VfioUserPciDeviceError),
 
     /// Failed to DMA unmap VFIO user device.
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to DMA unmap VFIO user device")]
     VfioUserDmaUnmap(#[source] VfioUserPciDeviceError),
 
     /// Failed to update memory mappings for VFIO user device
+    #[cfg(feature = "vfio-user")]
     #[error("Failed to update memory mappings for VFIO user device")]
     UpdateMemoryForVfioUserPciDevice(#[source] VfioUserPciDeviceError),
 
@@ -664,6 +681,7 @@ pub enum DeviceManagerError {
     InvalidIdentifier(String),
 
     /// vfio-user socket path already in use by another user device.
+    #[cfg(feature = "vfio-user")]
     #[error("vfio-user socket path already in use: {0:?}")]
     UserDeviceSocketInUse(std::path::PathBuf),
 
@@ -984,8 +1002,10 @@ impl Clone for PtyPair {
 
 #[derive(Clone)]
 pub enum PciDeviceHandle {
+    #[cfg(feature = "vfio")]
     Vfio(Arc<Mutex<VfioPciDevice>>),
     Virtio(Arc<Mutex<VirtioPciDevice>>),
+    #[cfg(feature = "vfio-user")]
     VfioUser(Arc<Mutex<VfioUserPciDevice>>),
 }
 
@@ -1116,11 +1136,13 @@ pub struct DeviceManager {
     legacy_interrupt_manager: Option<Arc<dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>>>,
 
     // Passthrough device handle
+    #[cfg(feature = "vfio")]
     passthrough_device: Option<VfioDeviceFd>,
 
     // VFIO operation instance
     // Only one can be created, therefore it is stored as part of the
     // DeviceManager to be reused.
+    #[cfg(feature = "vfio")]
     vfio_ops: Option<Arc<dyn VfioOps>>,
 
     // Paravirtualized IOMMU
@@ -1203,6 +1225,7 @@ pub struct DeviceManager {
 
     rate_limit_groups: HashMap<String, Arc<RateLimiterGroup>>,
 
+    #[cfg(feature = "vfio")]
     mmio_regions: Arc<Mutex<Vec<MmioRegion>>>,
 
     #[cfg(feature = "fw_cfg")]
@@ -1458,7 +1481,9 @@ impl DeviceManager {
             device_id_cnt,
             msi_interrupt_manager,
             legacy_interrupt_manager: None,
+            #[cfg(feature = "vfio")]
             passthrough_device: None,
+            #[cfg(feature = "vfio")]
             vfio_ops: None,
             #[cfg(feature = "virtio-iommu")]
             iommu_device: None,
@@ -1499,6 +1524,7 @@ impl DeviceManager {
             pending_activations: Arc::new(Mutex::new(Vec::default())),
             acpi_platform_addresses: AcpiPlatformAddresses::default(),
             rate_limit_groups,
+            #[cfg(feature = "vfio")]
             mmio_regions: Arc::new(Mutex::new(Vec::new())),
             #[cfg(feature = "fw_cfg")]
             fw_cfg: None,
@@ -1808,11 +1834,25 @@ impl DeviceManager {
                 }
             }
 
-            let mut vfio_iommu_device_ids = self.add_vfio_devices(snapshot)?;
-            iommu_attached_devices.append(&mut vfio_iommu_device_ids);
+            #[cfg(feature = "vfio")]
+            {
+                let mut vfio_iommu_device_ids = self.add_vfio_devices(snapshot)?;
+                iommu_attached_devices.append(&mut vfio_iommu_device_ids);
+            }
+            #[cfg(not(feature = "vfio"))]
+            if self.config.lock().unwrap().devices.is_some() {
+                return Err(DeviceManagerError::ComponentFeatureDisabled("vfio"));
+            }
 
-            let mut vfio_user_iommu_device_ids = self.add_user_devices(snapshot)?;
-            iommu_attached_devices.append(&mut vfio_user_iommu_device_ids);
+            #[cfg(feature = "vfio-user")]
+            {
+                let mut vfio_user_iommu_device_ids = self.add_user_devices(snapshot)?;
+                iommu_attached_devices.append(&mut vfio_user_iommu_device_ids);
+            }
+            #[cfg(not(feature = "vfio-user"))]
+            if self.config.lock().unwrap().user_devices.is_some() {
+                return Err(DeviceManagerError::ComponentFeatureDisabled("vfio-user"));
+            }
 
             // Add all devices from forced iommu segments
             if let Some(platform_config) = self.config.lock().unwrap().platform.as_ref()
@@ -3931,6 +3971,7 @@ impl DeviceManager {
         Err(DeviceManagerError::NoAvailableDeviceName)
     }
 
+    #[cfg(feature = "vfio")]
     fn add_passthrough_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -3950,6 +3991,7 @@ impl DeviceManager {
         self.add_vfio_device(device_cfg, snapshot)
     }
 
+    #[cfg(feature = "vfio")]
     fn create_vfio_ops(&self) -> DeviceManagerResult<Arc<dyn VfioOps>> {
         let passthrough_device = self
             .passthrough_device
@@ -3969,7 +4011,7 @@ impl DeviceManager {
             .is_some_and(|p| p.iommufd);
 
         if iommufd {
-            #[cfg(feature = "kvm")]
+            #[cfg(all(feature = "kvm", feature = "vfio"))]
             {
                 info!("Using vfio cdev mode with iommufd.");
                 let iommufd = IommuFd::new().map_err(DeviceManagerError::IommufdCreate)?;
@@ -3977,7 +4019,7 @@ impl DeviceManager {
                     .map_err(DeviceManagerError::VfioCreate)?;
                 Ok(Arc::new(vfio_iommufd))
             }
-            #[cfg(not(feature = "kvm"))]
+            #[cfg(not(all(feature = "kvm", feature = "vfio")))]
             Err(DeviceManagerError::IommufdNotSupported)
         } else {
             info!("Using vfio legacy mode with vfio container/group.");
@@ -3987,6 +4029,7 @@ impl DeviceManager {
         }
     }
 
+    #[cfg(feature = "vfio")]
     fn add_vfio_device(
         &mut self,
         device_cfg: &mut DeviceConfig,
@@ -4245,6 +4288,7 @@ impl DeviceManager {
         Ok(new_resources)
     }
 
+    #[cfg(feature = "vfio")]
     fn add_vfio_devices(
         &mut self,
         snapshot: Option<&Snapshot>,
@@ -4268,6 +4312,7 @@ impl DeviceManager {
         Ok(iommu_attached_device_ids)
     }
 
+    #[cfg(feature = "vfio-user")]
     fn add_vfio_user_device(
         &mut self,
         device_cfg: &mut UserDeviceConfig,
@@ -4380,6 +4425,7 @@ impl DeviceManager {
         Ok((pci_device_bdf, vfio_user_name))
     }
 
+    #[cfg(feature = "vfio-user")]
     fn add_user_devices(
         &mut self,
         snapshot: Option<&Snapshot>,
@@ -4763,6 +4809,7 @@ impl DeviceManager {
         }
 
         // Take care of updating the memory for VFIO PCI devices.
+        #[cfg(feature = "vfio")]
         if let Some(vfio_ops) = &self.vfio_ops {
             // vfio_dma_map is unsound and ought to be marked as unsafe
             #[allow(unused_unsafe)]
@@ -4780,6 +4827,7 @@ impl DeviceManager {
         }
 
         // Take care of updating the memory for vfio-user devices.
+        #[cfg(feature = "vfio-user")]
         {
             let device_tree = self.device_tree.lock().unwrap();
             for pci_device_node in device_tree.pci_devices() {
@@ -4834,16 +4882,21 @@ impl DeviceManager {
             return Err(DeviceManagerError::InvalidIommuHotplug);
         }
 
-        let (bdf, device_name) = self.add_passthrough_device(device_cfg, None)?;
+        #[cfg(not(feature = "vfio"))]
+        return Err(DeviceManagerError::ComponentFeatureDisabled("vfio"));
+        #[cfg(feature = "vfio")]
+        {
+            let (bdf, device_name) = self.add_passthrough_device(device_cfg, None)?;
 
-        // Update the PCIU bitmap
-        self.pci_segments[device_cfg.pci_common.pci_segment as usize].pci_devices_up |=
-            1 << bdf.device();
+            // Update the PCIU bitmap
+            self.pci_segments[device_cfg.pci_common.pci_segment as usize].pci_devices_up |=
+                1 << bdf.device();
 
-        Ok(PciDeviceInfo {
-            id: device_name,
-            bdf,
-        })
+            Ok(PciDeviceInfo {
+                id: device_name,
+                bdf,
+            })
+        }
     }
 
     pub fn add_user_device(
@@ -4852,27 +4905,33 @@ impl DeviceManager {
     ) -> DeviceManagerResult<PciDeviceInfo> {
         self.validate_identifier(&device_cfg.pci_common.id)?;
 
-        // Reject duplicate socket up-front: libvfio-user servers accept a
-        // single client, so a second Client::new() on the same socket blocks
-        // indefinitely in the handshake recvmsg() and hangs the VMM thread.
-        if let Some(existing) = &self.config.lock().unwrap().user_devices
-            && existing.iter().any(|d| d.socket == device_cfg.socket)
+        #[cfg(not(feature = "vfio-user"))]
+        return Err(DeviceManagerError::ComponentFeatureDisabled("vfio-user"));
+
+        #[cfg(feature = "vfio-user")]
         {
-            return Err(DeviceManagerError::UserDeviceSocketInUse(
-                device_cfg.socket.clone(),
-            ));
+            // Reject duplicate socket up-front: libvfio-user servers accept a
+            // single client, so a second Client::new() on the same socket blocks
+            // indefinitely in the handshake recvmsg() and hangs the VMM thread.
+            if let Some(existing) = &self.config.lock().unwrap().user_devices
+                && existing.iter().any(|d| d.socket == device_cfg.socket)
+            {
+                return Err(DeviceManagerError::UserDeviceSocketInUse(
+                    device_cfg.socket.clone(),
+                ));
+            }
+
+            let (bdf, device_name) = self.add_vfio_user_device(device_cfg, None)?;
+
+            // Update the PCIU bitmap
+            self.pci_segments[device_cfg.pci_common.pci_segment as usize].pci_devices_up |=
+                1 << bdf.device();
+
+            Ok(PciDeviceInfo {
+                id: device_name,
+                bdf,
+            })
         }
-
-        let (bdf, device_name) = self.add_vfio_user_device(device_cfg, None)?;
-
-        // Update the PCIU bitmap
-        self.pci_segments[device_cfg.pci_common.pci_segment as usize].pci_devices_up |=
-            1 << bdf.device();
-
-        Ok(PciDeviceInfo {
-            id: device_name,
-            bdf,
-        })
     }
 
     pub fn remove_device(&mut self, id: &str) -> DeviceManagerResult<()> {
@@ -5029,6 +5088,7 @@ impl DeviceManager {
         let (pci_device, bus_device, virtio_device, remove_dma_handler) = match pci_device_handle {
             // VirtioMemMappingSource::Container cleanup is handled by
             // cleanup_vfio_ops when the last VFIO device is removed.
+            #[cfg(feature = "vfio")]
             PciDeviceHandle::Vfio(vfio_pci_device) => {
                 // Remove this device's MMIO regions from the DeviceManager's
                 // mmio_regions list. We match on UserMemoryRegion slot numbers
@@ -5080,6 +5140,7 @@ impl DeviceManager {
                     dev.dma_handler().is_some() && !iommu_attached,
                 )
             }
+            #[cfg(feature = "vfio-user")]
             PciDeviceHandle::VfioUser(vfio_user_pci_device) => {
                 let mut dev = vfio_user_pci_device.lock().unwrap();
                 for (_, zone) in self.memory_manager.lock().unwrap().memory_zones().iter() {
@@ -5489,6 +5550,7 @@ impl DeviceManager {
         &self.acpi_platform_addresses
     }
 
+    #[cfg(feature = "vfio")]
     fn cleanup_vfio_ops(&mut self) {
         // Drop the VfioOps instance when "Self" is the only reference
         if let Some(1) = self.vfio_ops.as_ref().map(Arc::strong_count) {
@@ -6000,6 +6062,7 @@ impl BusDevice for DeviceManager {
                     if let Err(e) = self.eject_device(self.selected_segment as u16, slot_id as u8) {
                         error!("Failed ejecting device {slot_id}: {e:?}");
                     }
+                    #[cfg(feature = "vfio")]
                     self.cleanup_vfio_ops();
                     slot_bitmap &= !(1 << slot_id);
                 }
@@ -6036,6 +6099,7 @@ impl Drop for DeviceManager {
         // Explicitly clear the regions owned by this device to ensure
         // that they are dropped and unmapped before the container is cleared.
         // See eject_device() for the device hot-unplug equivalent.
+        #[cfg(feature = "vfio")]
         self.mmio_regions.lock().unwrap().clear();
 
         // Wake up the DeviceManager threads (mainly virtio device workers),

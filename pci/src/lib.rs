@@ -12,7 +12,9 @@ mod device;
 mod mmap;
 mod msi;
 mod msix;
+#[cfg(feature = "vfio")]
 mod vfio;
+#[cfg(feature = "vfio-user")]
 mod vfio_user;
 
 use std::fmt::{self, Debug, Display};
@@ -38,7 +40,9 @@ pub use self::msix::{
     MSIX_CONFIG_ID, MSIX_TABLE_ENTRY_SIZE, MaybeMutInterruptSourceGroup, MsixCap, MsixConfig,
     MsixTableEntry,
 };
+#[cfg(feature = "vfio")]
 pub use self::vfio::{MmioRegion, VfioDmaMapping, VfioPciDevice, VfioPciError};
+#[cfg(feature = "vfio-user")]
 pub use self::vfio_user::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
 
 /// PCI has four interrupt pins A->D.
