@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use virtio_bindings::virtio_blk::VIRTIO_BLK_ID_BYTES;
 use virtio_bindings::virtio_ids::*;
+#[cfg(feature = "virtio-block")]
 use virtio_devices::block::MINIMUM_BLOCK_QUEUE_SIZE;
 #[cfg(feature = "virtio-vhost-user")]
 use virtio_devices::vhost_user::VIRTIO_FS_TAG_LEN;
@@ -33,6 +34,8 @@ use crate::vm_config::*;
 
 const MAX_NUM_PCI_SEGMENTS: u16 = 96;
 const MAX_IOMMU_ADDRESS_WIDTH_BITS: u8 = 64;
+#[cfg(not(feature = "virtio-block"))]
+const MINIMUM_BLOCK_QUEUE_SIZE: u16 = 0;
 #[cfg(not(feature = "virtio-vhost-user"))]
 const VIRTIO_FS_TAG_LEN: usize = 36;
 
@@ -1768,6 +1771,7 @@ impl NetConfig {
             return Err(ValidationError::VhostUserRateLimiterNotSupported);
         }
 
+        #[cfg(feature = "virtio-net")]
         if let Some(mtu) = self.mtu
             && mtu < virtio_devices::net::MIN_MTU
         {

@@ -34,6 +34,7 @@ use arch::{DeviceType, MmioDeviceInfo};
 use arch::{NumaNodes, layout};
 use block::ImageType;
 use block::error::BlockError;
+#[cfg(feature = "virtio-block")]
 use block::factory::{DiskOpenOptions, open_disk};
 #[cfg(target_arch = "riscv64")]
 use devices::aia;
@@ -89,6 +90,9 @@ use tracer::trace_scoped;
 use vfio_ioctls::VfioIommufd;
 #[cfg(feature = "vfio")]
 use vfio_ioctls::{VfioContainer, VfioDevice, VfioDeviceFd, VfioOps};
+use virtio_devices::ActivateError;
+#[cfg(feature = "virtio-block")]
+use virtio_devices::Block;
 #[cfg(feature = "virtio-vdpa")]
 use virtio_devices::VdpaDmaMapping;
 #[cfg(feature = "virtio-mem")]
@@ -98,7 +102,6 @@ use virtio_devices::transport::{VirtioPciDevice, VirtioPciDeviceActivator, Virti
 use virtio_devices::vhost_user::VhostUserConfig;
 #[cfg(feature = "virtio-iommu")]
 use virtio_devices::{AccessPlatformMapping, IommuMapping};
-use virtio_devices::{ActivateError, Block};
 #[cfg(feature = "virtio-console")]
 use virtio_devices::{ConsoleResizer, Endpoint};
 use vm_allocator::{AddressAllocator, InterruptAllocError, SystemAllocator};
@@ -205,10 +208,12 @@ pub enum DeviceManagerError {
     CreateVhostUserNet(#[source] virtio_devices::vhost_user::Error),
 
     /// Cannot create virtio-blk device
+    #[cfg(feature = "virtio-block")]
     #[error("Cannot create virtio-blk device")]
     CreateVirtioBlock(#[source] io::Error),
 
     /// Cannot create virtio-net device
+    #[cfg(feature = "virtio-net")]
     #[error("Cannot create virtio-net device")]
     CreateVirtioNet(#[source] virtio_devices::net::Error),
 
@@ -726,6 +731,7 @@ pub enum DeviceManagerError {
     InvalidConsoleFd,
 
     /// Cannot lock images of all block devices.
+    #[cfg(feature = "virtio-block")]
     #[error("Cannot lock images of all block devices")]
     DiskLockError(#[source] virtio_devices::block::Error),
 
@@ -735,6 +741,7 @@ pub enum DeviceManagerError {
     ErrorAddingFwCfgToBus(#[source] vm_device::BusError),
 
     /// Disk resizing failed.
+    #[cfg(feature = "virtio-block")]
     #[error("Disk resize error")]
     DiskResize(#[source] virtio_devices::block::Error),
 
@@ -1122,6 +1129,7 @@ pub struct DeviceManager {
     virtio_devices: Vec<MetaVirtioDevice>,
 
     /// All disks. Needed for locking and unlocking the images.
+    #[cfg(feature = "virtio-block")]
     block_devices: Vec<Arc<Mutex<Block>>>,
 
     // List of bus devices
@@ -1484,6 +1492,7 @@ impl DeviceManager {
             memory_manager,
             cpu_manager,
             virtio_devices: Vec::new(),
+            #[cfg(feature = "virtio-block")]
             block_devices: vec![],
             bus_devices: Vec::new(),
             device_id_cnt,
@@ -2762,12 +2771,20 @@ impl DeviceManager {
     /// For live-migration, the locks must be released on the destination side
     /// before they are acquired again by the receiving side.
     pub fn try_lock_disks(&self) -> DeviceManagerResult<()> {
-        for dev in &self.block_devices {
-            let mut dev = dev.lock().unwrap();
-            dev.try_lock_image()
-                .map_err(DeviceManagerError::DiskLockError)?;
+        #[cfg(not(feature = "virtio-block"))]
+        {
+            Ok(())
         }
-        Ok(())
+
+        #[cfg(feature = "virtio-block")]
+        {
+            for dev in &self.block_devices {
+                let mut dev = dev.lock().unwrap();
+                dev.try_lock_image()
+                    .map_err(DeviceManagerError::DiskLockError)?;
+            }
+            Ok(())
+        }
     }
 
     /// Release all advisory locks held for the disk images.
@@ -2777,12 +2794,20 @@ impl DeviceManager {
     /// state save/resume cycle, should then acquire all locks before the VM
     /// starts to run.
     pub fn release_disk_locks(&self) -> DeviceManagerResult<()> {
-        for dev in &self.block_devices {
-            let mut dev = dev.lock().unwrap();
-            dev.unlock_image()
-                .map_err(DeviceManagerError::DiskLockError)?;
+        #[cfg(not(feature = "virtio-block"))]
+        {
+            Ok(())
         }
-        Ok(())
+
+        #[cfg(feature = "virtio-block")]
+        {
+            for dev in &self.block_devices {
+                let mut dev = dev.lock().unwrap();
+                dev.unlock_image()
+                    .map_err(DeviceManagerError::DiskLockError)?;
+            }
+            Ok(())
+        }
     }
 
     fn make_virtio_devices(&mut self, snapshot: Option<&Snapshot>) -> DeviceManagerResult<()> {
@@ -4967,6 +4992,7 @@ impl DeviceManager {
 
         // Release advisory locks by dropping all references.
         // Linux automatically releases all locks of that file if the last open FD is closed.
+        #[cfg(feature = "virtio-block")]
         {
             let maybe_block_device_index = self
                 .block_devices
@@ -5350,12 +5376,19 @@ impl DeviceManager {
     pub fn add_disk(&mut self, disk_cfg: &mut DiskConfig) -> DeviceManagerResult<PciDeviceInfo> {
         self.validate_identifier(&disk_cfg.pci_common.id)?;
 
-        if disk_cfg.pci_common.iommu && !self.is_iommu_segment(disk_cfg.pci_common.pci_segment) {
-            return Err(DeviceManagerError::InvalidIommuHotplug);
-        }
+        #[cfg(not(feature = "virtio-block"))]
+        return Err(DeviceManagerError::VirtioFeatureDisabled("virtio-block"));
 
-        let device = self.make_virtio_block_device(disk_cfg, true, None)?;
-        self.hotplug_virtio_pci_device(device)
+        #[cfg(feature = "virtio-block")]
+        {
+            if disk_cfg.pci_common.iommu && !self.is_iommu_segment(disk_cfg.pci_common.pci_segment)
+            {
+                return Err(DeviceManagerError::InvalidIommuHotplug);
+            }
+
+            let device = self.make_virtio_block_device(disk_cfg, true, None)?;
+            self.hotplug_virtio_pci_device(device)
+        }
     }
 
     pub fn add_fs(&mut self, fs_cfg: &mut FsConfig) -> DeviceManagerResult<PciDeviceInfo> {
@@ -5409,12 +5442,18 @@ impl DeviceManager {
     pub fn add_net(&mut self, net_cfg: &mut NetConfig) -> DeviceManagerResult<PciDeviceInfo> {
         self.validate_identifier(&net_cfg.pci_common.id)?;
 
-        if net_cfg.pci_common.iommu && !self.is_iommu_segment(net_cfg.pci_common.pci_segment) {
-            return Err(DeviceManagerError::InvalidIommuHotplug);
-        }
+        #[cfg(not(feature = "virtio-net"))]
+        return Err(DeviceManagerError::VirtioFeatureDisabled("virtio-net"));
 
-        let device = self.make_virtio_net_device(net_cfg, None)?;
-        self.hotplug_virtio_pci_device(device)
+        #[cfg(feature = "virtio-net")]
+        {
+            if net_cfg.pci_common.iommu && !self.is_iommu_segment(net_cfg.pci_common.pci_segment) {
+                return Err(DeviceManagerError::InvalidIommuHotplug);
+            }
+
+            let device = self.make_virtio_net_device(net_cfg, None)?;
+            self.hotplug_virtio_pci_device(device)
+        }
     }
 
     pub fn add_vdpa(&mut self, vdpa_cfg: &mut VdpaConfig) -> DeviceManagerResult<PciDeviceInfo> {
@@ -5498,15 +5537,23 @@ impl DeviceManager {
     }
 
     pub fn resize_disk(&mut self, device_id: &str, new_size: u64) -> DeviceManagerResult<()> {
-        for dev in &self.block_devices {
-            let mut disk = dev.lock().unwrap();
-            if disk.id() == device_id {
-                return disk
-                    .resize(new_size)
-                    .map_err(DeviceManagerError::DiskResize);
-            }
+        #[cfg(not(feature = "virtio-block"))]
+        {
+            Err(DeviceManagerError::VirtioFeatureDisabled("virtio-block"))
         }
-        Err(DeviceManagerError::UnknownDeviceId(device_id.to_string()))
+
+        #[cfg(feature = "virtio-block")]
+        {
+            for dev in &self.block_devices {
+                let mut disk = dev.lock().unwrap();
+                if disk.id() == device_id {
+                    return disk
+                        .resize(new_size)
+                        .map_err(DeviceManagerError::DiskResize);
+                }
+            }
+            Err(DeviceManagerError::UnknownDeviceId(device_id.to_string()))
+        }
     }
 
     pub fn device_tree(&self) -> Arc<Mutex<DeviceTree>> {
