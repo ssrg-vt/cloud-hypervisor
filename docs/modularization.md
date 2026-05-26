@@ -56,6 +56,10 @@ with only block and net now compiles:
 cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net,block-raw
 ```
 
+`--no-default-features` by itself is intentionally not a complete executable
+configuration: at least one hypervisor backend and the required device/storage
+features must be selected.
+
 When a disabled virtio device is requested through a still-visible runtime path,
 the VMM returns `VirtioFeatureDisabled(...)` instead of relying on the device
 implementation being compiled in.
