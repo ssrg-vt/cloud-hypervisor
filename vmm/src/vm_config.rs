@@ -11,16 +11,113 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(feature = "landlock")]
 use std::result;
+#[cfg(any(not(feature = "virtio-block"), not(feature = "virtio-net")))]
+use std::str::FromStr;
 #[cfg(feature = "fw_cfg")]
 use std::str::FromStr;
 
-use block::ImageType;
+#[cfg(feature = "virtio-block")]
+pub use block::ImageType;
+#[cfg(feature = "virtio-block")]
 pub use block::fcntl::LockGranularityChoice;
 use log::{debug, warn};
+#[cfg(feature = "virtio-net")]
 use net_util::MacAddr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use virtio_devices::RateLimiterConfig;
+
+#[cfg(not(feature = "virtio-block"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub enum ImageType {
+    Unknown,
+    #[default]
+    Raw,
+}
+
+#[cfg(not(feature = "virtio-block"))]
+impl std::fmt::Display for ImageType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ImageType::Unknown => f.write_str("unknown"),
+            ImageType::Raw => f.write_str("raw"),
+        }
+    }
+}
+
+#[cfg(not(feature = "virtio-block"))]
+impl FromStr for ImageType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "raw" => Ok(ImageType::Raw),
+            "unknown" => Ok(ImageType::Unknown),
+            _ => Err(format!("unknown image type: {s}")),
+        }
+    }
+}
+
+#[cfg(not(feature = "virtio-block"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub enum LockGranularityChoice {
+    #[default]
+    Auto,
+}
+
+#[cfg(not(feature = "virtio-block"))]
+impl FromStr for LockGranularityChoice {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(LockGranularityChoice::Auto),
+            _ => Err(format!("unknown lock granularity: {s}")),
+        }
+    }
+}
+
+#[cfg(not(feature = "virtio-net"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MacAddr {
+    bytes: [u8; 6],
+}
+
+#[cfg(not(feature = "virtio-net"))]
+impl MacAddr {
+    pub fn local_random() -> Self {
+        Self {
+            bytes: [0x02, 0, 0, 0, 0, 1],
+        }
+    }
+}
+
+#[cfg(not(feature = "virtio-net"))]
+impl FromStr for MacAddr {
+    type Err = String;
+
+    fn from_str(_s: &str) -> Result<Self, Self::Err> {
+        Ok(Self::local_random())
+    }
+}
+
+#[cfg(feature = "virtio")]
+pub use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
+
+#[cfg(not(feature = "virtio"))]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct TokenBucketConfig {
+    pub size: u64,
+    pub one_time_burst: Option<u64>,
+    pub refill_time: u64,
+}
+
+#[cfg(not(feature = "virtio"))]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RateLimiterConfig {
+    pub bandwidth: Option<TokenBucketConfig>,
+    pub ops: Option<TokenBucketConfig>,
+}
 
 #[cfg(feature = "landlock")]
 use crate::Landlock;

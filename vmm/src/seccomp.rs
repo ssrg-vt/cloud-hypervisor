@@ -1,7 +1,19 @@
 #[cfg(feature = "seccomp")]
 pub use seccompiler::{BpfProgram, BpfProgramRef, Error, apply_filter};
 
+#[cfg(all(feature = "seccomp", not(feature = "virtio")))]
+pub use seccompiler::SeccompAction;
+
+#[cfg(feature = "virtio")]
 pub use virtio_devices::seccomp::SeccompAction;
+
+#[cfg(all(not(feature = "seccomp"), not(feature = "virtio")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeccompAction {
+    Allow,
+    Log,
+    Trap,
+}
 
 #[cfg(feature = "seccomp")]
 pub use crate::seccomp_filters::{Thread, get_seccomp_filter};

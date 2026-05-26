@@ -32,7 +32,7 @@ use arch::layout::{APIC_START, IOAPIC_SIZE, IOAPIC_START};
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
 use arch::{DeviceType, MmioDeviceInfo};
 use arch::{NumaNodes, layout};
-use block::ImageType;
+#[cfg(feature = "virtio-block")]
 use block::error::BlockError;
 #[cfg(feature = "virtio-block")]
 use block::factory::{DiskOpenOptions, open_disk};
@@ -82,6 +82,7 @@ use pci::{DeviceRelocation, PciBarRegionType, PciBdf, PciDevice};
 use pci::{MmioRegion, VfioDmaMapping, VfioPciDevice};
 #[cfg(feature = "vfio-user")]
 use pci::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
+#[cfg(feature = "virtio")]
 use rate_limiter::group::RateLimiterGroup;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -90,6 +91,7 @@ use tracer::trace_scoped;
 use vfio_ioctls::VfioIommufd;
 #[cfg(feature = "vfio")]
 use vfio_ioctls::{VfioContainer, VfioDevice, VfioDeviceFd, VfioOps};
+#[cfg(feature = "virtio")]
 use virtio_devices::ActivateError;
 #[cfg(feature = "virtio-block")]
 use virtio_devices::Block;
@@ -97,6 +99,7 @@ use virtio_devices::Block;
 use virtio_devices::VdpaDmaMapping;
 #[cfg(feature = "virtio-mem")]
 use virtio_devices::VirtioMemMappingSource;
+#[cfg(feature = "virtio")]
 use virtio_devices::transport::{VirtioPciDevice, VirtioPciDeviceActivator, VirtioTransport};
 #[cfg(feature = "virtio-vhost-user")]
 use virtio_devices::vhost_user::VhostUserConfig;
@@ -121,6 +124,7 @@ use vm_memory::guest_memory::FileOffset;
 use vm_memory::{Address, GuestAddress, GuestMemoryRegion, GuestUsize, MmapRegion, VolatileMemory};
 #[cfg(target_arch = "x86_64")]
 use vm_memory::{GuestAddressSpace, GuestMemory};
+#[cfg(feature = "virtio")]
 use vm_virtio::{AccessPlatform, VirtioDeviceType};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -137,8 +141,9 @@ use crate::serial_manager::{Error as SerialManagerError, SerialManager};
 use crate::vm_config::IvshmemConfig;
 use crate::vm_config::{
     ConsoleOutputMode, DEFAULT_IOMMU_ADDRESS_WIDTH_BITS, DEFAULT_PCI_SEGMENT_APERTURE_WEIGHT,
-    DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PciDeviceCommonConfig,
-    PmemConfig, UserDeviceConfig, VdpaConfig, VhostMode, VmConfig, VsockConfig,
+    DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, ImageType, NetConfig,
+    PciDeviceCommonConfig, PmemConfig, UserDeviceConfig, VdpaConfig, VhostMode, VmConfig,
+    VsockConfig,
 };
 use crate::{DEVICE_MANAGER_SNAPSHOT_ID, GuestRegionMmap, PciDeviceInfo, device_node};
 
@@ -199,6 +204,7 @@ pub enum DeviceManagerError {
     EventFd(#[source] io::Error),
 
     /// Cannot open disk path
+    #[cfg(feature = "virtio-block")]
     #[error("Cannot open disk path")]
     Disk(#[source] BlockError),
 
@@ -316,6 +322,7 @@ pub enum DeviceManagerError {
     SpawnSerialManager(#[source] SerialManagerError),
 
     /// Cannot open tap interface
+    #[cfg(feature = "virtio-net")]
     #[error("Cannot open tap interface")]
     OpenTap(#[source] net_util::TapError),
 
@@ -344,6 +351,7 @@ pub enum DeviceManagerError {
     UnRegisterIoevent(#[source] anyhow::Error),
 
     /// Cannot create virtio device
+    #[cfg(feature = "virtio")]
     #[error("Cannot create virtio device")]
     VirtioDevice(#[source] virtio_devices::transport::VirtioPciDeviceError),
 
@@ -526,6 +534,7 @@ pub enum DeviceManagerError {
     UnknownPciBdf(u32),
 
     /// Not allowed to remove this type of device from the VM.
+    #[cfg(feature = "virtio")]
     #[error("Not allowed to remove this type of device from the VM: {0}")]
     RemovalNotAllowed(vm_virtio::VirtioDeviceType),
 
@@ -550,6 +559,7 @@ pub enum DeviceManagerError {
     NoDiskPath,
 
     /// Failed to update guest memory for virtio device.
+    #[cfg(feature = "virtio")]
     #[error("Failed to update guest memory for virtio device")]
     UpdateMemoryForVirtioDevice(#[source] virtio_devices::Error),
 
@@ -609,10 +619,12 @@ pub enum DeviceManagerError {
     VirtioBalloonResize(#[source] virtio_devices::balloon::Error),
 
     /// Missing virtio-balloon, can't proceed as expected.
+    #[cfg(feature = "virtio-balloon")]
     #[error("Missing virtio-balloon, can't proceed as expected")]
     MissingVirtioBalloon,
 
     /// Missing virtual IOMMU device
+    #[cfg(feature = "virtio-iommu")]
     #[error("Missing virtual IOMMU device")]
     MissingVirtualIommu,
 
@@ -673,10 +685,12 @@ pub enum DeviceManagerError {
     DupFd(#[source] vmm_sys_util::errno::Error),
 
     /// Failed to DMA map virtio device.
+    #[cfg(feature = "virtio")]
     #[error("Failed to DMA map virtio device")]
     VirtioDmaMap(#[source] std::io::Error),
 
     /// Failed to DMA unmap virtio device.
+    #[cfg(feature = "virtio")]
     #[error("Failed to DMA unmap virtio device")]
     VirtioDmaUnmap(#[source] std::io::Error),
 
@@ -698,6 +712,7 @@ pub enum DeviceManagerError {
     UserDeviceSocketInUse(std::path::PathBuf),
 
     /// Error activating virtio device
+    #[cfg(feature = "virtio")]
     #[error("Error activating virtio device")]
     VirtioActivate(#[source] ActivateError),
 
@@ -715,6 +730,7 @@ pub enum DeviceManagerError {
     IvshmemCreate(IvshmemError),
 
     /// Cannot create a RateLimiterGroup
+    #[cfg(feature = "virtio")]
     #[error("Cannot create a RateLimiterGroup")]
     RateLimiterGroupCreate(#[source] rate_limiter::group::Error),
 
@@ -746,6 +762,7 @@ pub enum DeviceManagerError {
     DiskResize(#[source] virtio_devices::block::Error),
 
     /// Disk image type does not match expected type.
+    #[cfg(feature = "virtio-block")]
     #[error(
         "Disk image type does not match expected type: specified = {specified}, detected = {detected}"
     )]
@@ -921,70 +938,72 @@ impl DeviceRelocation for AddressManager {
             }
         }
 
-        let any_dev = pci_dev.as_any_mut();
-        if let Some(virtio_pci_dev) = any_dev.downcast_ref::<VirtioPciDevice>() {
-            let bar_addr = virtio_pci_dev.config_bar_addr();
-            if bar_addr == new_base {
-                for (event, addr) in virtio_pci_dev.ioeventfds(old_base) {
-                    let io_addr = IoEventAddress::Mmio(addr);
-                    self.vm.unregister_ioevent(event, &io_addr).map_err(|e| {
-                        io::Error::other(format!("failed to unregister ioevent: {e:?}"))
-                    })?;
-                }
-                for (event, addr) in virtio_pci_dev.ioeventfds(new_base) {
-                    let io_addr = IoEventAddress::Mmio(addr);
-                    self.vm
-                        .register_ioevent(event, &io_addr, None)
-                        .map_err(|e| {
-                            io::Error::other(format!("failed to register ioevent: {e:?}"))
+        #[cfg(feature = "virtio")]
+        {
+            let any_dev = pci_dev.as_any_mut();
+            if let Some(virtio_pci_dev) = any_dev.downcast_ref::<VirtioPciDevice>() {
+                let bar_addr = virtio_pci_dev.config_bar_addr();
+                if bar_addr == new_base {
+                    for (event, addr) in virtio_pci_dev.ioeventfds(old_base) {
+                        let io_addr = IoEventAddress::Mmio(addr);
+                        self.vm.unregister_ioevent(event, &io_addr).map_err(|e| {
+                            io::Error::other(format!("failed to unregister ioevent: {e:?}"))
                         })?;
-                }
-            } else {
-                let virtio_dev = virtio_pci_dev.virtio_device();
-                let mut virtio_dev = virtio_dev.lock().unwrap();
-                if let Some(mut shm_regions) = virtio_dev.get_shm_regions()
-                    && shm_regions.addr.raw_value() == old_base
-                {
-                    // SAFETY: guaranteed by MmapRegion invariants
-                    unsafe {
-                        // Remove old mapping
+                    }
+                    for (event, addr) in virtio_pci_dev.ioeventfds(new_base) {
+                        let io_addr = IoEventAddress::Mmio(addr);
                         self.vm
-                            .remove_user_memory_region(
-                                shm_regions.mem_slot,
-                                old_base,
-                                shm_regions.mapping.len(),
-                                shm_regions.mapping.as_ptr(),
-                                false,
-                                false,
-                            )
+                            .register_ioevent(event, &io_addr, None)
                             .map_err(|e| {
-                                io::Error::other(format!(
-                                    "failed to remove user memory region: {e:?}"
-                                ))
-                            })?;
-
-                        // Create new mapping by inserting new region to KVM.
-                        self.vm
-                            .create_user_memory_region(
-                                shm_regions.mem_slot,
-                                new_base,
-                                shm_regions.mapping.len(),
-                                shm_regions.mapping.as_ptr(),
-                                false,
-                                false,
-                            )
-                            .map_err(|e| {
-                                io::Error::other(format!(
-                                    "failed to create user memory regions: {e:?}"
-                                ))
+                                io::Error::other(format!("failed to register ioevent: {e:?}"))
                             })?;
                     }
+                } else {
+                    let virtio_dev = virtio_pci_dev.virtio_device();
+                    let mut virtio_dev = virtio_dev.lock().unwrap();
+                    if let Some(mut shm_regions) = virtio_dev.get_shm_regions()
+                        && shm_regions.addr.raw_value() == old_base
+                    {
+                        // SAFETY: guaranteed by MmapRegion invariants
+                        unsafe {
+                            self.vm
+                                .remove_user_memory_region(
+                                    shm_regions.mem_slot,
+                                    old_base,
+                                    shm_regions.mapping.len(),
+                                    shm_regions.mapping.as_ptr(),
+                                    false,
+                                    false,
+                                )
+                                .map_err(|e| {
+                                    io::Error::other(format!(
+                                        "failed to remove user memory region: {e:?}"
+                                    ))
+                                })?;
 
-                    // Update shared memory regions to reflect the new mapping.
-                    shm_regions.addr = GuestAddress(new_base);
-                    virtio_dev.set_shm_regions(shm_regions).map_err(|e| {
-                        io::Error::other(format!("failed to update shared memory regions: {e:?}"))
-                    })?;
+                            self.vm
+                                .create_user_memory_region(
+                                    shm_regions.mem_slot,
+                                    new_base,
+                                    shm_regions.mapping.len(),
+                                    shm_regions.mapping.as_ptr(),
+                                    false,
+                                    false,
+                                )
+                                .map_err(|e| {
+                                    io::Error::other(format!(
+                                        "failed to create user memory regions: {e:?}"
+                                    ))
+                                })?;
+                        }
+
+                        shm_regions.addr = GuestAddress(new_base);
+                        virtio_dev.set_shm_regions(shm_regions).map_err(|e| {
+                            io::Error::other(format!(
+                                "failed to update shared memory regions: {e:?}"
+                            ))
+                        })?;
+                    }
                 }
             }
         }
@@ -1018,11 +1037,13 @@ impl Clone for PtyPair {
 pub enum PciDeviceHandle {
     #[cfg(feature = "vfio")]
     Vfio(Arc<Mutex<VfioPciDevice>>),
+    #[cfg(feature = "virtio")]
     Virtio(Arc<Mutex<VirtioPciDevice>>),
     #[cfg(feature = "vfio-user")]
     VfioUser(Arc<Mutex<VfioUserPciDevice>>),
 }
 
+#[cfg(feature = "virtio")]
 #[derive(Clone)]
 struct MetaVirtioDevice {
     virtio_device: Arc<Mutex<dyn virtio_devices::VirtioDevice>>,
@@ -1030,6 +1051,7 @@ struct MetaVirtioDevice {
     dma_handler: Option<Arc<dyn ExternalDmaMapping>>,
 }
 
+#[cfg(feature = "virtio")]
 impl MetaVirtioDevice {
     fn id(&self) -> &str {
         self.pci_common
@@ -1126,6 +1148,7 @@ pub struct DeviceManager {
     _acpi_cpu_hotplug_controller: Arc<Mutex<AcpiCpuHotplugController>>,
 
     // The virtio devices on the system
+    #[cfg(feature = "virtio")]
     virtio_devices: Vec<MetaVirtioDevice>,
 
     /// All disks. Needed for locking and unlocking the images.
@@ -1201,6 +1224,7 @@ pub struct DeviceManager {
 
     // Virtio Device activation EventFd to allow the VMM thread to trigger device
     // activation and thus start the threads from the VMM thread
+    #[cfg(feature = "virtio")]
     activate_evt: EventFd,
 
     acpi_address: GuestAddress,
@@ -1225,6 +1249,7 @@ pub struct DeviceManager {
     pvpanic_device: Option<Arc<Mutex<devices::PvPanicDevice>>>,
 
     // Force VIRTIO_F_ACCESS_PLATFORM on all virtio devices (e.g. for TDX/SEV-SNP)
+    #[cfg(feature = "virtio")]
     force_access_platform: bool,
     // List of unique identifiers provided at boot through the configuration.
     boot_id_list: BTreeSet<String>,
@@ -1234,11 +1259,13 @@ pub struct DeviceManager {
     timestamp: Instant,
 
     // Pending activations
+    #[cfg(feature = "virtio")]
     pending_activations: Arc<Mutex<Vec<VirtioPciDeviceActivator>>>,
 
     // Addresses for ACPI platform devices e.g. ACPI PM timer, sleep/reset registers
     acpi_platform_addresses: AcpiPlatformAddresses,
 
+    #[cfg(feature = "virtio")]
     rate_limit_groups: HashMap<String, Arc<RateLimiterGroup>>,
 
     #[cfg(feature = "vfio")]
@@ -1290,6 +1317,7 @@ fn create_mmio_allocators(
     mmio_allocators.into_boxed_slice()
 }
 
+#[cfg(feature = "virtio")]
 fn use_64bit_bar_for_virtio_device(
     device_type: u32,
     pci_segment_id: u16,
@@ -1456,28 +1484,32 @@ impl DeviceManager {
             cpu_manager.lock().unwrap().set_acpi_address(acpi_address);
         }
 
+        #[cfg(feature = "virtio")]
         let mut rate_limit_groups = HashMap::<String, Arc<RateLimiterGroup>>::new();
-        if let Some(rate_limit_groups_cfg) = config.lock().unwrap().rate_limit_groups.as_ref() {
-            for rate_limit_group_cfg in rate_limit_groups_cfg {
-                let rate_limit_cfg = rate_limit_group_cfg.rate_limiter_config;
-                let bw = rate_limit_cfg.bandwidth.unwrap_or_default();
-                let ops = rate_limit_cfg.ops.unwrap_or_default();
-                let mut rate_limit_group = RateLimiterGroup::new(
-                    &rate_limit_group_cfg.id,
-                    bw.size,
-                    bw.one_time_burst.unwrap_or(0),
-                    bw.refill_time,
-                    ops.size,
-                    ops.one_time_burst.unwrap_or(0),
-                    ops.refill_time,
-                )
-                .map_err(DeviceManagerError::RateLimiterGroupCreate)?;
+        #[cfg(feature = "virtio")]
+        {
+            if let Some(rate_limit_groups_cfg) = config.lock().unwrap().rate_limit_groups.as_ref() {
+                for rate_limit_group_cfg in rate_limit_groups_cfg {
+                    let rate_limit_cfg = rate_limit_group_cfg.rate_limiter_config;
+                    let bw = rate_limit_cfg.bandwidth.unwrap_or_default();
+                    let ops = rate_limit_cfg.ops.unwrap_or_default();
+                    let mut rate_limit_group = RateLimiterGroup::new(
+                        &rate_limit_group_cfg.id,
+                        bw.size,
+                        bw.one_time_burst.unwrap_or(0),
+                        bw.refill_time,
+                        ops.size,
+                        ops.one_time_burst.unwrap_or(0),
+                        ops.refill_time,
+                    )
+                    .map_err(DeviceManagerError::RateLimiterGroupCreate)?;
 
-                let exit_evt = exit_evt.try_clone().map_err(DeviceManagerError::EventFd)?;
+                    let exit_evt = exit_evt.try_clone().map_err(DeviceManagerError::EventFd)?;
 
-                rate_limit_group.start_thread(exit_evt).unwrap();
-                rate_limit_groups
-                    .insert(rate_limit_group_cfg.id.clone(), Arc::new(rate_limit_group));
+                    rate_limit_group.start_thread(exit_evt).unwrap();
+                    rate_limit_groups
+                        .insert(rate_limit_group_cfg.id.clone(), Arc::new(rate_limit_group));
+                }
             }
         }
 
@@ -1491,6 +1523,7 @@ impl DeviceManager {
             config,
             memory_manager,
             cpu_manager,
+            #[cfg(feature = "virtio")]
             virtio_devices: Vec::new(),
             #[cfg(feature = "virtio-block")]
             block_devices: vec![],
@@ -1519,6 +1552,7 @@ impl DeviceManager {
             device_id_to_bdf: HashMap::new(),
             #[cfg(feature = "virtio-balloon")]
             balloon: None,
+            #[cfg(feature = "virtio")]
             activate_evt: activate_evt
                 .try_clone()
                 .map_err(DeviceManagerError::EventFd)?,
@@ -1535,12 +1569,15 @@ impl DeviceManager {
             #[cfg(feature = "pvmemcontrol")]
             pvmemcontrol_devices: None,
             pvpanic_device: None,
+            #[cfg(feature = "virtio")]
             force_access_platform,
             boot_id_list,
             #[cfg(not(target_arch = "riscv64"))]
             timestamp,
+            #[cfg(feature = "virtio")]
             pending_activations: Arc::new(Mutex::new(Vec::default())),
             acpi_platform_addresses: AcpiPlatformAddresses::default(),
+            #[cfg(feature = "virtio")]
             rate_limit_groups,
             #[cfg(feature = "vfio")]
             mmio_regions: Arc::new(Mutex::new(Vec::new())),
@@ -1656,6 +1693,7 @@ impl DeviceManager {
         }
         self.legacy_interrupt_manager = Some(legacy_interrupt_manager);
 
+        #[cfg(feature = "virtio")]
         self.make_virtio_devices(snapshot)?;
         self.add_pci_devices(snapshot)?;
 
@@ -1813,15 +1851,13 @@ impl DeviceManager {
         } else {
             None
         };
-        #[cfg(not(feature = "virtio-iommu"))]
-        let iommu_device: Option<Arc<Mutex<dyn virtio_devices::VirtioDevice>>> = None;
-
         let mut iommu_attached_devices = Vec::new();
         {
             // Reserve all explicit PCI device IDs before any device creation
             // so that they won't be picked for dynamic allocation.
             self.reserve_explicit_device_ids()?;
 
+            #[cfg(feature = "virtio")]
             for handle in self.virtio_devices.clone() {
                 #[cfg(feature = "virtio-iommu")]
                 let mapping: Option<Arc<IommuMapping>> = if handle.pci_common.iommu {
@@ -4491,6 +4527,7 @@ impl DeviceManager {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "virtio")]
     fn add_virtio_pci_device(
         &mut self,
         virtio_device: Arc<Mutex<dyn virtio_devices::VirtioDevice>>,
@@ -4726,6 +4763,7 @@ impl DeviceManager {
     }
 
     fn reserve_explicit_device_ids(&self) -> DeviceManagerResult<()> {
+        #[cfg(feature = "virtio")]
         for handle in &self.virtio_devices {
             if let Some(device_id) = handle.pci_common.pci_device_id {
                 self.pci_segments[handle.pci_common.pci_segment as usize]
@@ -4835,6 +4873,7 @@ impl DeviceManager {
     }
 
     pub fn update_memory(&self, new_region: &Arc<GuestRegionMmap>) -> DeviceManagerResult<()> {
+        #[cfg(feature = "virtio")]
         for handle in self.virtio_devices.iter() {
             handle
                 .virtio_device
@@ -4895,6 +4934,7 @@ impl DeviceManager {
     }
 
     pub fn activate_virtio_devices(&self) -> DeviceManagerResult<()> {
+        #[cfg(feature = "virtio")]
         for activator in self.pending_activations.lock().unwrap().drain(..) {
             activator
                 .activate()
@@ -4980,6 +5020,12 @@ impl DeviceManager {
         }
     }
 
+    #[cfg(not(feature = "virtio"))]
+    pub fn remove_device(&mut self, _id: &str) -> DeviceManagerResult<()> {
+        Err(DeviceManagerError::VirtioFeatureDisabled("virtio"))
+    }
+
+    #[cfg(feature = "virtio")]
     pub fn remove_device(&mut self, id: &str) -> DeviceManagerResult<()> {
         // The node can be directly a PCI node in case the 'id' refers to a
         // VFIO device or a virtio-pci one.
@@ -5082,6 +5128,16 @@ impl DeviceManager {
         Ok(())
     }
 
+    #[cfg(not(feature = "virtio"))]
+    pub fn eject_device(
+        &mut self,
+        _pci_segment_id: u16,
+        _device_id: u8,
+    ) -> DeviceManagerResult<()> {
+        Err(DeviceManagerError::VirtioFeatureDisabled("virtio"))
+    }
+
+    #[cfg(feature = "virtio")]
     pub fn eject_device(&mut self, pci_segment_id: u16, device_id: u8) -> DeviceManagerResult<()> {
         info!("Ejecting device_id = {device_id} on segment_id={pci_segment_id}");
 
@@ -5320,6 +5376,7 @@ impl DeviceManager {
         Ok(())
     }
 
+    #[cfg(feature = "virtio")]
     fn hotplug_virtio_pci_device(
         &mut self,
         handle: MetaVirtioDevice,
@@ -5494,6 +5551,7 @@ impl DeviceManager {
     pub fn counters(&self) -> HashMap<String, HashMap<&'static str, Wrapping<u64>>> {
         let mut counters = HashMap::new();
 
+        #[cfg(feature = "virtio")]
         for handle in &self.virtio_devices {
             let virtio_device = handle.virtio_device.lock().unwrap();
             if let Some(device_counters) = virtio_device.counters() {
@@ -6176,6 +6234,7 @@ impl Drop for DeviceManager {
             error!("Error resuming DeviceManager: {e:?}");
         }
 
+        #[cfg(feature = "virtio")]
         for handle in self.virtio_devices.drain(..) {
             handle.virtio_device.lock().unwrap().shutdown();
         }

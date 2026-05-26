@@ -11,7 +11,6 @@ use std::result;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use block::ImageType;
 use clap::ArgMatches;
 use log::{debug, warn};
 use option_parser::{
@@ -20,13 +19,14 @@ use option_parser::{
 use pci::NUM_DEVICE_IDS;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "virtio-block")]
 use virtio_bindings::virtio_blk::VIRTIO_BLK_ID_BYTES;
+#[cfg(feature = "virtio-vhost-user")]
 use virtio_bindings::virtio_ids::*;
 #[cfg(feature = "virtio-block")]
 use virtio_devices::block::MINIMUM_BLOCK_QUEUE_SIZE;
 #[cfg(feature = "virtio-vhost-user")]
 use virtio_devices::vhost_user::VIRTIO_FS_TAG_LEN;
-use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
 
 #[cfg(feature = "landlock")]
 use crate::landlock::LandlockAccess;
@@ -35,9 +35,90 @@ use crate::vm_config::*;
 const MAX_NUM_PCI_SEGMENTS: u16 = 96;
 const MAX_IOMMU_ADDRESS_WIDTH_BITS: u8 = 64;
 #[cfg(not(feature = "virtio-block"))]
+const VIRTIO_BLK_ID_BYTES: usize = 20;
+#[cfg(not(feature = "virtio-block"))]
 const MINIMUM_BLOCK_QUEUE_SIZE: u16 = 0;
 #[cfg(not(feature = "virtio-vhost-user"))]
 const VIRTIO_FS_TAG_LEN: usize = 36;
+
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_NET: u32 = 1;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BLOCK: u32 = 2;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CONSOLE: u32 = 3;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RNG: u32 = 4;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BALLOON: u32 = 5;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_IOMEM: u32 = 6;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPMSG: u32 = 7;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SCSI: u32 = 8;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_9P: u32 = 9;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MAC80211_WLAN: u32 = 10;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPROC_SERIAL: u32 = 11;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CAIF: u32 = 12;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MEMORY_BALLOON: u32 = 13;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_GPU: u32 = 16;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CLOCK: u32 = 17;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_INPUT: u32 = 18;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VSOCK: u32 = 19;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CRYPTO: u32 = 20;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SIGNAL_DIST: u32 = 21;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PSTORE: u32 = 22;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_IOMMU: u32 = 23;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MEM: u32 = 24;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SOUND: u32 = 25;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_FS: u32 = 26;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PMEM: u32 = 27;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPMB: u32 = 28;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MAC80211_HWSIM: u32 = 29;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VIDEO_ENCODER: u32 = 30;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VIDEO_DECODER: u32 = 31;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SCMI: u32 = 32;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_NITRO_SEC_MOD: u32 = 33;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_I2C_ADAPTER: u32 = 34;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_WATCHDOG: u32 = 35;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CAN: u32 = 36;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_DMABUF: u32 = 37;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PARAM_SERV: u32 = 38;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_AUDIO_POLICY: u32 = 39;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BT: u32 = 40;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_GPIO: u32 = 41;
 
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 const MAX_SUPPORTED_CPUS: u32 = 8192;
