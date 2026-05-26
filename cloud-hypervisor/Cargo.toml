@@ -27,7 +27,7 @@ seccompiler = { workspace = true }
 serde_json = { workspace = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
-tpm = { path = "../tpm" }
+tpm = { path = "../tpm", optional = true }
 tracer = { path = "../tracer" }
 vm-memory = { workspace = true }
 vmm = { path = "../vmm", default-features = false }
@@ -46,7 +46,7 @@ wait-timeout = { workspace = true }
 # feature list below
 [features]
 dbus_api = ["vmm/dbus_api", "zbus"]
-default = ["block-default-formats", "io_uring", "kvm", "virtio-default-devices"]
+default = ["block-default-formats", "io_uring", "kvm", "tpm", "virtio-default-devices"]
 block-default-formats = ["block-raw", "block-qcow2", "block-vhd", "block-vhdx"]
 block-qcow2 = ["vmm/block-qcow2"]
 block-raw = ["vmm/block-raw"]
@@ -63,6 +63,7 @@ mshv = ["vmm/mshv"]
 pvmemcontrol = ["vmm/pvmemcontrol"]
 sev_snp = ["igvm", "mshv", "vmm/sev_snp"]
 tdx = ["vmm/tdx"]
+tpm = ["dep:tpm", "vmm/tpm"]
 tracing = ["tracer/tracing", "vmm/tracing"]
 virtio-balloon = ["vmm/virtio-balloon"]
 virtio-block = ["vmm/virtio-block"]

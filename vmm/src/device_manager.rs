@@ -15,7 +15,7 @@ use std::io::{self, IsTerminal, Seek, SeekFrom, stdout};
 use std::num::Wrapping;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::{AsRawFd, FromRawFd};
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::result;
@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use acpi_tables::sdt::GenericAddress;
 use acpi_tables::{Aml, aml};
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
 use anyhow::anyhow;
 #[cfg(target_arch = "x86_64")]
 use arch::layout::{APIC_START, IOAPIC_SIZE, IOAPIC_START};
@@ -252,7 +252,8 @@ pub enum DeviceManagerError {
     CreateVirtioVsock(#[source] io::Error),
 
     /// Cannot create tpm device
-    #[error("Cannot create tmp device")]
+    #[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
+    #[error("Cannot create tpm device")]
     CreateTpmDevice(#[source] anyhow::Error),
 
     /// Failed to convert Path to &str for the vDPA device.
@@ -724,6 +725,10 @@ pub enum DeviceManagerError {
     /// A configured device is not included in this build.
     #[error("Virtio device feature is not enabled: {0}")]
     VirtioFeatureDisabled(&'static str),
+
+    /// A configured VMM component is not included in this build.
+    #[error("VMM component feature is not enabled: {0}")]
+    ComponentFeatureDisabled(&'static str),
 }
 
 pub type DeviceManagerResult<T> = result::Result<T, DeviceManagerError>;
@@ -1595,11 +1600,15 @@ impl DeviceManager {
             snapshot,
         )?;
 
-        #[cfg(not(target_arch = "riscv64"))]
+        #[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
         if let Some(tpm) = self.config.clone().lock().unwrap().tpm.as_ref() {
             let tpm_dev = self.add_tpm_device(&tpm.socket)?;
             self.bus_devices
                 .push(Arc::clone(&tpm_dev) as Arc<dyn BusDeviceSync>);
+        }
+        #[cfg(all(not(target_arch = "riscv64"), not(feature = "tpm")))]
+        if self.config.clone().lock().unwrap().tpm.is_some() {
+            return Err(DeviceManagerError::ComponentFeatureDisabled("tpm"));
         }
         self.legacy_interrupt_manager = Some(legacy_interrupt_manager);
 
@@ -2662,7 +2671,7 @@ impl DeviceManager {
         }
     }
 
-    #[cfg(not(target_arch = "riscv64"))]
+    #[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
     fn add_tpm_device(
         &mut self,
         tpm_path: &Path,
@@ -5579,10 +5588,10 @@ fn numa_node_id_from_pci_segment_id(numa_nodes: &NumaNodes, pci_segment_id: u16)
     0
 }
 
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
 struct TpmDevice {}
 
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
 impl Aml for TpmDevice {
     fn to_aml_bytes(&self, sink: &mut dyn acpi_tables::AmlSink) {
         aml::Device::new(
@@ -5792,7 +5801,7 @@ impl Aml for DeviceManager {
         )
         .to_aml_bytes(sink);
 
-        #[cfg(not(target_arch = "riscv64"))]
+        #[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
         if self.config.lock().unwrap().tpm.is_some() {
             // Add tpm device
             TpmDevice {}.to_aml_bytes(sink);

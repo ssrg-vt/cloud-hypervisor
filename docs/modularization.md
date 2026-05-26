@@ -83,6 +83,11 @@ support can be built with:
 cargo build -p cloud-hypervisor --no-default-features --features kvm,virtio-block,virtio-net,block-raw
 ```
 
+TPM support is now optional through the `tpm` feature. The feature is enabled by
+default to preserve the standard build, and is forwarded from `cloud-hypervisor`
+to `vmm` and `devices`. Builds without `tpm` do not compile the `devices::tpm`
+module or the `tpm` crate.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -108,7 +113,6 @@ Other VMM components can be made optional:
 
 - VFIO
 - VFIO-user
-- TPM
 - Landlock
 - Seccomp
 - D-Bus API

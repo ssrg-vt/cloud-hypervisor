@@ -380,6 +380,8 @@ pub fn feature_list() -> Vec<String> {
         "sev_snp".to_string(),
         #[cfg(feature = "tdx")]
         "tdx".to_string(),
+        #[cfg(feature = "tpm")]
+        "tpm".to_string(),
         #[cfg(feature = "tracing")]
         "tracing".to_string(),
         #[cfg(feature = "ivshmem")]

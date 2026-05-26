@@ -25,7 +25,7 @@ num_enum = "0.7.6"
 pci = { path = "../pci" }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
-tpm = { path = "../tpm" }
+tpm = { path = "../tpm", optional = true }
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { workspace = true, features = [
@@ -49,6 +49,7 @@ fw_cfg = ["arch/fw_cfg", "bitfield-struct", "linux-loader", "zerocopy"]
 ivshmem = []
 kvm = ["arch/kvm"]
 pvmemcontrol = []
+tpm = ["dep:tpm"]
 
 [lints]
 workspace = true

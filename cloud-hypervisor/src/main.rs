@@ -34,9 +34,11 @@ use vmm::vm_config::IvshmemConfig;
 use vmm::vm_config::{
     BalloonConfig, ConsoleConfig, DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig,
     LandlockConfig, NetConfig, NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig,
-    RateLimiterGroupConfig, RngConfig, SerialConfig, TpmConfig, UserDeviceConfig, VdpaConfig,
-    VmConfig, VsockConfig,
+    RateLimiterGroupConfig, RngConfig, SerialConfig, UserDeviceConfig, VdpaConfig, VmConfig,
+    VsockConfig,
 };
+#[cfg(feature = "tpm")]
+use vmm::vm_config::TpmConfig;
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
 
@@ -414,6 +416,7 @@ fn get_cli_options_sorted(
             .help(SerialConfig::SYNTAX)
             .default_value("null")
             .group("vm-config"),
+        #[cfg(feature = "tpm")]
         Arg::new("tpm")
             .long("tpm")
             .num_args(1)

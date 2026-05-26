@@ -7,7 +7,7 @@ version = "0.1.0"
 
 [features]
 dbus_api = ["blocking", "futures", "zbus"]
-default = ["block-default-formats", "virtio-default-devices"]
+default = ["block-default-formats", "tpm", "virtio-default-devices"]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
@@ -39,6 +39,7 @@ sev_snp = [
   "virtio-devices/sev_snp",
 ]
 tdx = ["arch/tdx", "hypervisor/tdx"]
+tpm = ["devices/tpm"]
 tracing = ["tracer/tracing"]
 virtio-balloon = ["virtio-devices/balloon"]
 virtio-block = ["virtio-devices/block"]
