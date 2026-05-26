@@ -370,6 +370,8 @@ impl Serialize for PciDeviceInfo {
 
 pub fn feature_list() -> Vec<String> {
     vec![
+        #[cfg(feature = "acpi-hotplug")]
+        "acpi-hotplug".to_string(),
         #[cfg(feature = "dbus_api")]
         "dbus_api".to_string(),
         #[cfg(feature = "dhat-heap")]

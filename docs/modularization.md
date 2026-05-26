@@ -136,6 +136,11 @@ Serial, console, and debug-console support is now optional through the
 `--console`, and `--debug-console`, skip serial/debug-console device creation,
 and do not compile the `serial_buffer` crate or `devices::debug_console` module.
 
+ACPI hotplug configuration is now optional through the `acpi-hotplug` feature.
+The feature is enabled by default and forwarded from `cloud-hypervisor` to
+`vmm`. Builds without `acpi-hotplug` reject CPU hotplug and ACPI memory hotplug
+configuration during validation.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -161,7 +166,6 @@ Other VMM components can be made optional:
 
 - Migration
 - Snapshot and restore
-- ACPI hotplug
 
 Architecture and platform support can be split more deeply:
 

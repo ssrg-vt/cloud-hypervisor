@@ -263,6 +263,9 @@ pub enum ValidationError {
     /// CPU topology count doesn't match max
     #[error("Product of CPU topology parts does not match maximum vCPU")]
     CpuTopologyCount,
+    /// ACPI hotplug is disabled.
+    #[error("ACPI hotplug support is disabled")]
+    AcpiHotplugFeatureDisabled,
     /// CPU topology uses too many threads per core
     #[error("CPU topology supports at most 2 threads per core")]
     CpuTopologyThreadsPerCore,
@@ -3215,6 +3218,18 @@ impl VmConfig {
         #[cfg(not(feature = "numa"))]
         if self.numa.is_some() {
             return Err(ValidationError::NumaFeatureDisabled);
+        }
+
+        #[cfg(not(feature = "acpi-hotplug"))]
+        {
+            if self.cpus.max_vcpus != self.cpus.boot_vcpus {
+                return Err(ValidationError::AcpiHotplugFeatureDisabled);
+            }
+            if self.memory.hotplug_method == HotplugMethod::Acpi
+                && (self.memory.hotplug_size.is_some() || self.memory.hotplugged_size.is_some())
+            {
+                return Err(ValidationError::AcpiHotplugFeatureDisabled);
+            }
         }
 
         #[cfg(feature = "numa")]

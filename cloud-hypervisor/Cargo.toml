@@ -44,8 +44,10 @@ wait-timeout = { workspace = true }
 # Please adjust `vmm::feature_list()` accordingly when changing the
 # feature list below
 [features]
+acpi-hotplug = ["vmm/acpi-hotplug"]
 dbus_api = ["vmm/dbus_api", "zbus"]
 default = [
+  "acpi-hotplug",
   "block-default-formats",
   "console-devices",
   "http_api",

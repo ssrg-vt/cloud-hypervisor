@@ -6,8 +6,10 @@ rust-version.workspace = true
 version = "0.1.0"
 
 [features]
+acpi-hotplug = []
 dbus_api = ["blocking", "futures", "zbus"]
 default = [
+  "acpi-hotplug",
   "block-default-formats",
   "console-devices",
   "http_api",
