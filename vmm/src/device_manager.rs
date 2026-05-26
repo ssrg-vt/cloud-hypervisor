@@ -66,6 +66,7 @@ use devices::legacy::{
 #[cfg(feature = "pvmemcontrol")]
 use devices::pvmemcontrol::{PvmemcontrolBusDevice, PvmemcontrolPciDevice};
 use devices::{AcpiNotificationFlags, interrupt_controller};
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 use hypervisor::IoEventAddress;
 #[cfg(target_arch = "aarch64")]
@@ -86,6 +87,7 @@ use pci::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
 use rate_limiter::group::RateLimiterGroup;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 #[cfg(all(feature = "kvm", feature = "vfio"))]
 use vfio_ioctls::VfioIommufd;
@@ -146,6 +148,16 @@ use crate::vm_config::{
     VsockConfig,
 };
 use crate::{DEVICE_MANAGER_SNAPSHOT_ID, GuestRegionMmap, PciDeviceInfo, device_node};
+
+#[cfg(not(feature = "event-monitor"))]
+macro_rules! event {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 #[cfg(not(feature = "virtio-iommu"))]
 struct IommuMapping;

@@ -8,11 +8,12 @@ version = "0.1.0"
 
 [features]
 acpi-hotplug = []
-dbus_api = ["blocking", "futures", "zbus"]
+dbus_api = ["blocking", "event-monitor", "futures", "dep:flume", "zbus"]
 default = [
   "acpi-hotplug",
   "block-default-formats",
   "console-devices",
+  "event-monitor",
   "http_api",
   "landlock",
   "migration",
@@ -26,6 +27,7 @@ default = [
 ]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
+event-monitor = ["dep:event_monitor", "devices/event-monitor"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
 http_api = ["dep:micro_http"]
 igvm = ["dep:igvm", "hex", "igvm_defs", "range_map_vec"]
@@ -48,7 +50,7 @@ mshv = [
 migration = ["dep:vm-migration"]
 numa = []
 pvmemcontrol = ["devices/pvmemcontrol"]
-seccomp = ["dep:seccompiler"]
+seccomp = ["dep:seccompiler", "virtio-devices?/seccomp"]
 sev_snp = [
   "arch/sev_snp",
   "hypervisor/sev_snp",
@@ -59,7 +61,7 @@ sev_snp = [
 snapshot-restore = []
 tdx = ["kvm", "arch/tdx", "hypervisor/tdx"]
 tpm = ["devices/tpm"]
-tracing = ["tracer/tracing"]
+tracing = ["dep:tracer", "tracer/tracing"]
 vfio = [
   "dep:iommufd-ioctls",
   "dep:vfio-ioctls",
@@ -133,8 +135,8 @@ clap = { workspace = true }
 devices = { path = "../devices" }
 dhat = { workspace = true, optional = true }
 epoll = { workspace = true }
-event_monitor = { path = "../event_monitor" }
-flume = { workspace = true }
+event_monitor = { path = "../event_monitor", optional = true }
+flume = { workspace = true, optional = true }
 futures = { version = "0.3.32", optional = true }
 gdbstub = { version = "0.7.10", optional = true }
 gdbstub_arch = { version = "0.3.3", optional = true }
@@ -164,7 +166,7 @@ serial_buffer = { path = "../serial_buffer", optional = true }
 sha2 = { workspace = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
-tracer = { path = "../tracer" }
+tracer = { path = "../tracer", optional = true }
 uuid = { workspace = true }
 vfio-ioctls = { workspace = true, default-features = false, optional = true }
 vfio_user = { workspace = true, optional = true }

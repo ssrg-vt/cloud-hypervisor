@@ -1,10 +1,10 @@
 #[cfg(feature = "seccomp")]
 pub use seccompiler::{BpfProgram, BpfProgramRef, Error, apply_filter};
 
-#[cfg(all(feature = "seccomp", not(feature = "virtio")))]
+#[cfg(feature = "seccomp")]
 pub use seccompiler::SeccompAction;
 
-#[cfg(feature = "virtio")]
+#[cfg(all(not(feature = "seccomp"), feature = "virtio"))]
 pub use virtio_devices::seccomp::SeccompAction;
 
 #[cfg(all(not(feature = "seccomp"), not(feature = "virtio")))]

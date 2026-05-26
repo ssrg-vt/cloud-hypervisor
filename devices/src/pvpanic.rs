@@ -8,6 +8,7 @@ use std::result;
 use std::sync::{Arc, Barrier};
 
 use anyhow::anyhow;
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 use log::{debug, info};
 use pci::{
@@ -149,6 +150,7 @@ impl BusDevice for PvPanicDevice {
     fn write(&mut self, _base: u64, _offset: u64, data: &[u8]) -> Option<Arc<Barrier>> {
         let event = self.event_to_string(data[0]);
         info!("pvpanic got guest event {event}");
+        #[cfg(feature = "event-monitor")]
         event!("guest", "panic", "event", &event);
         None
     }

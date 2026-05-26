@@ -65,6 +65,7 @@ use linux_loader::elf::Elf64_Nhdr;
 use log::debug;
 use log::{error, info, warn};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 use vm_device::BusDevice;
 use vm_lifecycle::{
@@ -93,6 +94,11 @@ use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::vm::physical_bits;
 use crate::vm_config::{CoreScheduling, CpusConfig};
 use crate::{CPU_MANAGER_SNAPSHOT_ID, GuestMemoryMmap};
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 #[cfg(all(target_arch = "aarch64", feature = "guest_debug"))]
 /// Extract the specified bits of a 64-bit integer.

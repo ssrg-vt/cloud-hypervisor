@@ -30,6 +30,7 @@ use libc::_SC_NPROCESSORS_ONLN;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 #[cfg(feature = "virtio-mem")]
 use virtio_devices::BlocksState;
@@ -59,6 +60,11 @@ use crate::coredump::{
 use crate::migration::url_to_path;
 use crate::vm_config::{HotplugMethod, MemoryConfig, MemoryZoneConfig};
 use crate::{GuestMemoryMmap, GuestRegionMmap, MEMORY_MANAGER_SNAPSHOT_ID, uffd};
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 /// Find the next populated (data) extent in `[cursor, end)` of `fd`,
 /// driven by `lseek(SEEK_DATA)` / `lseek(SEEK_HOLE)`. Returns

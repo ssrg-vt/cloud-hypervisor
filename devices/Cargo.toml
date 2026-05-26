@@ -12,7 +12,7 @@ arch = { path = "../arch" }
 bitfield-struct = { version = "0.13.0", optional = true }
 bitflags = { workspace = true }
 byteorder = { workspace = true }
-event_monitor = { path = "../event_monitor" }
+event_monitor = { path = "../event_monitor", optional = true }
 hypervisor = { path = "../hypervisor" }
 libc = { workspace = true }
 linux-loader = { workspace = true, features = [
@@ -47,6 +47,7 @@ arch = { path = "../arch" }
 default = []
 debug-console = []
 fw_cfg = ["arch/fw_cfg", "bitfield-struct", "linux-loader", "zerocopy"]
+event-monitor = ["dep:event_monitor"]
 ivshmem = []
 kvm = ["arch/kvm"]
 pvmemcontrol = []

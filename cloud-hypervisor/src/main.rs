@@ -7,14 +7,18 @@ mod logger;
 #[cfg(test)]
 mod test_util;
 
+#[cfg(feature = "event-monitor")]
 use std::fs::File;
+use std::os::unix::io::AsRawFd;
+#[cfg(feature = "event-monitor")]
+use std::os::unix::io::FromRawFd;
 #[cfg(feature = "http_api")]
 use std::os::unix::io::RawFd;
-use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::sync::mpsc::channel;
 use std::{env, io};
 
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 use libc::EFD_NONBLOCK;
 use log::{LevelFilter, error, info, warn};
@@ -96,6 +100,7 @@ enum Error {
     #[cfg(feature = "http_api")]
     #[error("Error parsing --api-socket")]
     ParsingApiSocket(#[source] std::num::ParseIntError),
+    #[cfg(feature = "event-monitor")]
     #[error("Error parsing --event-monitor")]
     ParsingEventMonitor(#[source] option_parser::OptionParserError),
     #[cfg(feature = "dbus_api")]
@@ -104,10 +109,13 @@ enum Error {
     #[cfg(feature = "dbus_api")]
     #[error("`--dbus-service-name` option isn't provided")]
     MissingDBusServiceName,
+    #[cfg(feature = "event-monitor")]
     #[error("Error parsing --event-monitor: path or fd required")]
     BareEventMonitor,
+    #[cfg(feature = "event-monitor")]
     #[error("Error doing event monitor I/O")]
     EventMonitorIo(#[source] std::io::Error),
+    #[cfg(feature = "event-monitor")]
     #[error("Event monitor thread failed")]
     EventMonitorThread(#[source] vmm::Error),
     #[cfg(feature = "guest_debug")]
@@ -245,6 +253,7 @@ fn get_cli_options_sorted(
             .num_args(1..)
             .action(ArgAction::Append)
             .group("vm-config"),
+        #[cfg(feature = "event-monitor")]
         Arg::new("event-monitor")
             .long("event-monitor")
             .help("Path to report events on: path=<path> or fd=<fd>")
@@ -658,6 +667,7 @@ fn start_vmm(
     let landlock_enable = false;
     let no_shutdown = cmd_arguments.get_flag("no-shutdown");
 
+    #[cfg(feature = "event-monitor")]
     #[allow(unused_mut)]
     let mut event_monitor = cmd_arguments
         .get_one::<String>("event-monitor")
@@ -722,6 +732,7 @@ fn start_vmm(
         (None, None) => Ok(None),
     }?;
 
+    #[cfg(feature = "event-monitor")]
     if let Some(monitor) = event_monitor {
         vmm::start_event_monitor_thread(
             monitor,
@@ -732,6 +743,7 @@ fn start_vmm(
         .map_err(Error::EventMonitorThread)?;
     }
 
+    #[cfg(feature = "event-monitor")]
     event!("vmm", "starting");
 
     let vmm_thread_handle = vmm::start_vmm_thread(

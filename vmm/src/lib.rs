@@ -25,6 +25,7 @@ use api::http::HttpApiHandle;
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 use arch::x86_64::MAX_SUPPORTED_CPUS_LEGACY;
 use console_devices::{ConsoleInfo, pre_create_console_devices};
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 #[cfg(feature = "landlock")]
 use landlock::LandlockError;
@@ -37,6 +38,7 @@ use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 use signal_hook::iterator::{Handle, Signals};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 #[cfg(feature = "migration")]
@@ -77,6 +79,16 @@ use crate::vm_config::{
     DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PmemConfig,
     UserDeviceConfig, VdpaConfig, VmConfig, VsockConfig,
 };
+
+#[cfg(not(feature = "event-monitor"))]
+macro_rules! event {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 mod acpi;
 pub mod api;
@@ -168,6 +180,7 @@ pub enum Error {
     CreateDBusSession(#[source] zbus::Error),
 
     /// Cannot create `event-monitor` thread
+    #[cfg(feature = "event-monitor")]
     #[error("Error spawning `event-monitor` thread")]
     EventMonitorThreadSpawn(#[source] io::Error),
 
@@ -451,6 +464,7 @@ pub fn feature_list() -> Vec<String> {
     ]
 }
 
+#[cfg(feature = "event-monitor")]
 pub fn start_event_monitor_thread(
     mut monitor: event_monitor::Monitor,
     seccomp_action: &SeccompAction,
@@ -1914,10 +1928,13 @@ impl RequestHandler for Vmm {
     }
 
     fn vm_boot(&mut self) -> result::Result<(), VmError> {
+        #[cfg(feature = "tracing")]
         tracer::start();
         info!("Booting VM");
+        #[cfg(feature = "event-monitor")]
         event!("vm", "booting");
         let r = {
+            #[cfg(feature = "tracing")]
             trace_scoped!("vm_boot");
             // If we don't have a config, we cannot boot a VM.
             if self.vm_config.is_none() {
@@ -1979,8 +1996,10 @@ impl RequestHandler for Vmm {
                 Err(VmError::VmNotCreated)
             }
         };
+        #[cfg(feature = "tracing")]
         tracer::end();
         if r.is_ok() {
+            #[cfg(feature = "event-monitor")]
             event!("vm", "booted");
         }
         r

@@ -39,6 +39,7 @@ use devices::AcpiNotificationFlags;
 use devices::interrupt_controller;
 #[cfg(feature = "fw_cfg")]
 use devices::legacy::fw_cfg::FwCfgItem;
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 #[cfg(all(target_arch = "aarch64", feature = "guest_debug"))]
 use gdbstub_arch::aarch64::reg::AArch64CoreRegs as CoreRegs;
@@ -69,6 +70,7 @@ use linux_loader::loader::pe::Error::InvalidImageMagicNumber;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 use vm_device::Bus;
 use vm_lifecycle::{
@@ -125,6 +127,16 @@ use crate::{
     CPU_MANAGER_SNAPSHOT_ID, DEVICE_MANAGER_SNAPSHOT_ID, GuestMemoryMmap,
     MEMORY_MANAGER_SNAPSHOT_ID, PciDeviceInfo, cpu,
 };
+
+#[cfg(not(feature = "event-monitor"))]
+macro_rules! event {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 /// Errors associated with VM management
 #[derive(Debug, Error)]

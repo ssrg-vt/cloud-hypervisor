@@ -17,6 +17,7 @@ use arch::aarch64::DeviceInfoForFdt;
 use bitflags::bitflags;
 use log::{info, warn};
 use pci::PciBdf;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 use vm_memory::{Address, Bytes, GuestAddress, GuestMemoryRegion};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
@@ -26,6 +27,11 @@ use crate::device_manager::DeviceManager;
 use crate::memory_manager::MemoryManager;
 use crate::pci_segment::PciSegment;
 use crate::{GuestMemoryMmap, GuestRegionMmap};
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 /* Values for Type in APIC sub-headers */
 #[cfg(target_arch = "x86_64")]

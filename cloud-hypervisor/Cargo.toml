@@ -17,7 +17,7 @@ clap = { workspace = true, features = ["string"] }
 dhat = { workspace = true, optional = true }
 env_logger = { workspace = true }
 epoll = { workspace = true }
-event_monitor = { path = "../event_monitor" }
+event_monitor = { path = "../event_monitor", optional = true }
 hypervisor = { path = "../hypervisor" }
 jiff = { workspace = true }
 libc = { workspace = true }
@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
 tpm = { path = "../tpm", optional = true }
-tracer = { path = "../tracer" }
+tracer = { path = "../tracer", optional = true }
 vm-memory = { workspace = true }
 vmm = { path = "../vmm", default-features = false }
 vmm-sys-util = { workspace = true }
@@ -45,11 +45,12 @@ wait-timeout = { workspace = true }
 # feature list below
 [features]
 acpi-hotplug = ["vmm/acpi-hotplug"]
-dbus_api = ["vmm/dbus_api", "zbus"]
+dbus_api = ["event-monitor", "vmm/dbus_api", "zbus"]
 default = [
   "acpi-hotplug",
   "block-default-formats",
   "console-devices",
+  "event-monitor",
   "http_api",
   "io_uring",
   "kvm",
@@ -71,6 +72,7 @@ block-vhdx = ["vmm/block-vhdx"]
 console-devices = ["vmm/console-devices"]
 dhat-heap = ["dhat", "vmm/dhat-heap"]       # For heap profiling
 fw_cfg = ["vmm/fw_cfg"]
+event-monitor = ["dep:event_monitor", "vmm/event-monitor"]
 guest_debug = ["vmm/guest_debug"]
 igvm = ["vmm/igvm"]
 http_api = ["vmm/http_api"]
@@ -87,7 +89,7 @@ sev_snp = ["igvm", "vmm/sev_snp"]
 snapshot-restore = ["vmm/snapshot-restore"]
 tdx = ["kvm", "vmm/tdx"]
 tpm = ["dep:tpm", "vmm/tpm"]
-tracing = ["tracer/tracing", "vmm/tracing"]
+tracing = ["dep:tracer", "tracer/tracing", "vmm/tracing"]
 vfio = ["vmm/vfio"]
 vfio-user = ["vmm/vfio-user"]
 vfio-kvm = ["vfio", "vmm/vfio-kvm"]

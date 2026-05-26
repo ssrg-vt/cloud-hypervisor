@@ -207,10 +207,14 @@ dependency graph. Device features such as `virtio-block`, `virtio-net`, and
 `virtio-vhost-user` opt back into the shared virtio layer and their
 device-specific dependencies.
 
+Event monitoring and tracing are optional dependency groups. A `kvm`-only build
+no longer pulls `event_monitor`, `flume`, or `tracer`; those return through the
+`event-monitor`, `dbus_api`, or `tracing` features as needed.
+
 Dependency-level shrinking remains useful for the non-virtio VMM core. Even a
 `kvm`-only build still includes broad VMM infrastructure such as PCI, ACPI
-table generation, event monitoring, tracing, CLI parsing, and configuration
-machinery because those areas are not yet independently gated.
+table generation, CLI parsing, and configuration machinery because those areas
+are not yet independently gated.
 
 The migration-related dependency split now separates the trait layer from the
 live migration protocol. The core lifecycle and state traits such as `Pausable`,
