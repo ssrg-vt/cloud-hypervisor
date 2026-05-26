@@ -72,7 +72,7 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
 vm-virtio = { path = "../vm-virtio" }
 vmm-sys-util = { workspace = true }
 

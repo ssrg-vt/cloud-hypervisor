@@ -42,9 +42,9 @@ pub enum DebuggableError {
     #[error("Setting debug failed")]
     SetDebug(#[source] hypervisor::HypervisorCpuError),
     #[error("Pausing failed")]
-    Pause(#[source] vm_migration::MigratableError),
+    Pause(#[source] vm_lifecycle::MigratableError),
     #[error("Resuming failed")]
-    Resume(#[source] vm_migration::MigratableError),
+    Resume(#[source] vm_lifecycle::MigratableError),
     #[error("Reading registers failed")]
     ReadRegs(#[source] crate::cpu::Error),
     #[error("Writing registers failed")]
@@ -59,7 +59,7 @@ pub enum DebuggableError {
     PoisonedState,
 }
 
-pub trait Debuggable: vm_migration::Pausable {
+pub trait Debuggable: vm_lifecycle::Pausable {
     fn set_guest_debug(
         &self,
         cpu_id: usize,

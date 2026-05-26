@@ -20,13 +20,14 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use log::{debug, error, info, warn};
 use serde_json;
+use vm_lifecycle::MemoryRangeTable;
+use vm_lifecycle::{MigratableError, Snapshot};
 use vm_memory::bitmap::BitmapSlice;
 use vm_memory::{
     Bytes, GuestAddress, GuestAddressSpace, GuestMemoryAtomic, ReadVolatile, VolatileMemoryError,
     VolatileSlice, WriteVolatile,
 };
-use vm_migration::protocol::{Command, MemoryRangeTable, Request, Response};
-use vm_migration::{MigratableError, Snapshot};
+use vm_migration::protocol::{Command, Request, Response};
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::sync_utils::Gate;

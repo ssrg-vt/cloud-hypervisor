@@ -11,7 +11,7 @@ use std::sync::{Arc, Barrier};
 
 use log::error;
 use vm_device::BusDevice;
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 
 /// I/O-port.
 pub const DEFAULT_PORT: u64 = 0xe9;

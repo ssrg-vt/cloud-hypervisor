@@ -60,7 +60,7 @@ use option_parser::{OptionParser, OptionParserError, Toggle};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 #[cfg(feature = "migration")]
-use vm_migration::MigratableError;
+use vm_lifecycle::MigratableError;
 use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(feature = "dbus_api")]

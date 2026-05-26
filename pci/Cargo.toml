@@ -32,7 +32,7 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
 vmm-sys-util = { workspace = true }
 
 [lints]

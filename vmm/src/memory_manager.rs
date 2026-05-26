@@ -37,17 +37,17 @@ use virtio_devices::BlocksState;
 use vm_allocator::GsiApic;
 use vm_allocator::{AddressAllocator, MemorySlotAllocator, SystemAllocator};
 use vm_device::BusDevice;
+use vm_lifecycle::{MemoryRange, MemoryRangeTable};
+use vm_lifecycle::{
+    Migratable, MigratableError, Pausable, Snapshot, SnapshotData, Snapshottable, Transportable,
+    UffdError,
+};
 use vm_memory::bitmap::AtomicBitmap;
 use vm_memory::guest_memory::{Error as MmapError, FileOffset};
 use vm_memory::mmap::MmapRegionError;
 use vm_memory::{
     Address, Bytes, GuestAddress, GuestAddressSpace, GuestMemory, GuestMemoryAtomic,
     GuestMemoryError, GuestMemoryRegion, GuestUsize, MmapRegion,
-};
-use vm_migration::protocol::{MemoryRange, MemoryRangeTable};
-use vm_migration::{
-    Migratable, MigratableError, Pausable, Snapshot, SnapshotData, Snapshottable, Transportable,
-    UffdError,
 };
 use vmm_sys_util::eventfd::EventFd;
 

@@ -76,12 +76,9 @@
 
 use std::io::{Read, Write};
 
-use itertools::Itertools;
-use serde::{Deserialize, Serialize};
-use vm_memory::ByteValued;
-
 use crate::MigratableError;
-use crate::bitpos_iterator::BitposIteratorExt;
+pub use vm_lifecycle::{MemoryRange, MemoryRangeTable};
+use vm_memory::ByteValued;
 
 /// The commands of the [live-migration protocol].
 ///
@@ -277,211 +274,6 @@ impl Response {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemoryRange {
-    pub gpa: u64,
-    pub length: u64,
-}
-
-/// A set of guest-memory ranges to transfer as one migration payload.
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
-pub struct MemoryRangeTable {
-    data: Vec<MemoryRange>,
-}
-
-/// Iterator returned by [`MemoryRangeTable::partition`].
-///
-/// Each item contains at most `chunk_size` bytes. A range may be split across
-/// multiple items.
-///
-/// The iterator may reorder ranges for efficiency, so callers must not rely on
-/// the order in which chunks or ranges are yielded.
-#[derive(Clone, Default, Debug)]
-struct MemoryRangeTableIterator {
-    chunk_size: u64,
-    data: Vec<MemoryRange>,
-}
-
-impl MemoryRangeTableIterator {
-    /// Create an iterator that partitions `table` into chunks of at most
-    /// `chunk_size` bytes.
-    pub fn new(table: MemoryRangeTable, chunk_size: u64) -> Self {
-        MemoryRangeTableIterator {
-            chunk_size,
-            data: table.data,
-        }
-    }
-}
-
-impl Iterator for MemoryRangeTableIterator {
-    type Item = MemoryRangeTable;
-
-    /// Return the next memory range in the table, making sure that
-    /// the returned range is not larger than `chunk_size`.
-    ///
-    /// **Note**: Do not rely on the order of the ranges returned by this
-    /// iterator. This allows for a more efficient implementation.
-    fn next(&mut self) -> Option<Self::Item> {
-        let mut ranges: Vec<MemoryRange> = vec![];
-        let mut ranges_size: u64 = 0;
-
-        loop {
-            assert!(ranges_size <= self.chunk_size);
-
-            if ranges_size == self.chunk_size || self.data.is_empty() {
-                break;
-            }
-
-            if let Some(range) = self.data.pop() {
-                let next_range: MemoryRange = if ranges_size + range.length > self.chunk_size {
-                    // How many bytes we need to put back into the table.
-                    let leftover_bytes = ranges_size + range.length - self.chunk_size;
-                    assert!(leftover_bytes <= range.length);
-                    let returned_bytes = range.length - leftover_bytes;
-                    assert!(returned_bytes <= range.length);
-                    assert_eq!(leftover_bytes + returned_bytes, range.length);
-
-                    self.data.push(MemoryRange {
-                        gpa: range.gpa,
-                        length: leftover_bytes,
-                    });
-                    MemoryRange {
-                        gpa: range.gpa + leftover_bytes,
-                        length: returned_bytes,
-                    }
-                } else {
-                    range
-                };
-
-                ranges_size += next_range.length;
-                ranges.push(next_range);
-            }
-        }
-
-        if ranges.is_empty() {
-            None
-        } else {
-            Some(MemoryRangeTable { data: ranges })
-        }
-    }
-}
-
-impl MemoryRangeTable {
-    pub fn ranges(&self) -> &[MemoryRange] {
-        &self.data
-    }
-
-    /// Partitions the table into chunks of at most `chunk_size` bytes.
-    pub fn partition(self, chunk_size: u64) -> impl Iterator<Item = MemoryRangeTable> {
-        MemoryRangeTableIterator::new(self, chunk_size)
-    }
-
-    /// Converts an iterator over a dirty bitmap into an iterator of dirty
-    /// [`MemoryRange`]s, merging consecutive dirty pages into contiguous ranges.
-    ///
-    /// A memory page (i.e., a range) is marked dirty when its corresponding bit
-    /// is set.
-    fn dirty_ranges_iter(
-        bitmap: impl IntoIterator<Item = u64>,
-        start_addr: u64,
-        page_size: u64,
-    ) -> impl Iterator<Item = MemoryRange> {
-        bitmap
-            .into_iter()
-            .bit_positions()
-            // Turn them into single-element ranges for coalesce.
-            .map(|b| b..(b + 1))
-            // Merge adjacent ranges.
-            .coalesce(|prev, curr| {
-                if prev.end == curr.start {
-                    Ok(prev.start..curr.end)
-                } else {
-                    Err((prev, curr))
-                }
-            })
-            .map(move |r| MemoryRange {
-                gpa: start_addr + r.start * page_size,
-                length: (r.end - r.start) * page_size,
-            })
-    }
-
-    /// Creates a new [`MemoryRangeTable`] from a bitmap (represented as
-    /// multiple `u64`) where each bit corresponds to a dirty memory page.
-    ///
-    /// Only dirty ranges are represented in the resulting bitmap.
-    pub fn from_dirty_bitmap(
-        bitmap: impl IntoIterator<Item = u64>,
-        start_addr: u64,
-        page_size: u64,
-    ) -> Self {
-        Self {
-            data: Self::dirty_ranges_iter(bitmap, start_addr, page_size).collect(),
-        }
-    }
-
-    pub fn regions(&self) -> &[MemoryRange] {
-        &self.data
-    }
-
-    pub fn push(&mut self, range: MemoryRange) {
-        self.data.push(range);
-    }
-
-    pub fn read_from(fd: &mut dyn Read, length: u64) -> Result<MemoryRangeTable, MigratableError> {
-        assert!((length as usize).is_multiple_of(size_of::<MemoryRange>()));
-
-        let mut data: Vec<MemoryRange> =
-            vec![MemoryRange::default(); length as usize / size_of::<MemoryRange>()];
-
-        // SAFETY: The pointer points to the just created vector data.
-        // `MemoryRange` can be read from and written to bytes since it's `[repr(C)]`.
-        // The vector data was initialized with `length as usize / size_of::<MemoryRange>()` valid
-        // `MemoryRange`s so the memory is valid for `length` bytes.
-        // During the lifetime of the slice, neither the backing vector nor the pointed to memory are accessed.
-        let data_slice_bytes =
-            unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast(), length as usize) };
-
-        fd.read_exact(data_slice_bytes)
-            .map_err(MigratableError::MigrateSocket)?;
-
-        Ok(Self { data })
-    }
-
-    pub fn length(&self) -> u64 {
-        (std::mem::size_of::<MemoryRange>() * self.data.len()) as u64
-    }
-
-    pub fn write_to(&self, fd: &mut dyn Write) -> Result<(), MigratableError> {
-        // SAFETY: the slice is constructed with the correct arguments
-        fd.write_all(unsafe {
-            std::slice::from_raw_parts(self.data.as_ptr().cast(), self.length() as usize)
-        })
-        .map_err(MigratableError::MigrateSocket)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.data.is_empty()
-    }
-
-    pub fn extend(&mut self, table: Self) {
-        self.data.extend(table.data);
-    }
-
-    pub fn new_from_tables(tables: Vec<Self>) -> Self {
-        let mut data = Vec::new();
-        for table in tables {
-            data.extend(table.data);
-        }
-        Self { data }
-    }
-
-    /// Returns the effective size in bytes.
-    pub fn effective_size(&self) -> u64 {
-        self.data.iter().map(|r| r.length).sum()
-    }
-}
-
 #[cfg(test)]
 mod unit_tests {
     use crate::protocol::{MemoryRange, MemoryRangeTable};
@@ -549,7 +341,7 @@ mod unit_tests {
             let chunks = table
                 .clone()
                 .partition(page_size * 2)
-                .map(|table| table.data)
+                .map(|table| table.into_vec())
                 .collect::<Vec<_>>();
 
             // The implementation currently returns the ranges in reverse order.
@@ -576,7 +368,7 @@ mod unit_tests {
             let chunks = table
                 .clone()
                 .partition(page_size * 5)
-                .map(|table| table.data)
+                .map(|table| table.into_vec())
                 .collect::<Vec<_>>();
 
             // The implementation currently returns the ranges in reverse order.
@@ -632,7 +424,7 @@ mod unit_tests {
 
         let chunks = table
             .partition(page_size * 2)
-            .map(|table| table.data)
+            .map(|table| table.into_vec())
             .collect::<Vec<_>>();
 
         // The implementation currently returns ranges in reverse order.

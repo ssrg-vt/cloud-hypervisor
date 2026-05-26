@@ -13,7 +13,7 @@ use byteorder::{ByteOrder, LittleEndian};
 use log::{debug, error, warn};
 use serde::{Deserialize, Serialize};
 use virtio_queue::{Queue, QueueT};
-use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable};
+use vm_lifecycle::{MigratableError, Pausable, Snapshot, Snapshottable};
 
 use super::pci_device::VIRTQ_MSI_NO_VECTOR;
 use crate::VirtioDevice;

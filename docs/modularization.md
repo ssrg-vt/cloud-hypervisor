@@ -192,10 +192,11 @@ Dependency-level shrinking remains a separate pass. Even a block/net-only build
 still includes broad VMM infrastructure because many higher-level modules are not
 yet independently gated.
 
-The remaining migration-related dependency split is the trait layer. The
-`vm-migration` crate still provides core lifecycle and state traits such as
-`Pausable`, `Snapshottable`, `Transportable`, `Snapshot`, and
-`MigratableError`; these are used by devices, PCI, the VM, memory manager,
-debugging, and coredump paths even when live migration and snapshot/restore APIs
-are disabled. Fully removing that crate from minimal builds requires splitting
-those core lifecycle traits from live migration protocol and transport types.
+The migration-related dependency split now separates the trait layer from the
+live migration protocol. The core lifecycle and state traits such as `Pausable`,
+`Snapshottable`, `Transportable`, `Snapshot`, `MemoryRangeTable`, and
+`MigratableError` now live in the lighter `vm-lifecycle` crate. Devices, PCI,
+virtio devices, and core VMM paths use `vm-lifecycle` directly. The heavier
+`vm-migration` crate now contains the live migration protocol and migration
+progress context, depends on `vm-lifecycle`, and is optional in `vmm`; minimal
+builds without the `migration` feature no longer compile `vm-migration`.

@@ -26,11 +26,11 @@ use log::info;
 use mshv_bindings::*;
 use thiserror::Error;
 #[cfg(all(feature = "kvm", feature = "sev_snp"))]
+use vm_lifecycle::Snapshottable;
+#[cfg(all(feature = "kvm", feature = "sev_snp"))]
 use vm_memory::Bytes;
 #[cfg(feature = "sev_snp")]
 use vm_memory::{GuestAddress, GuestAddressSpace, GuestMemory};
-#[cfg(all(feature = "kvm", feature = "sev_snp"))]
-use vm_migration::Snapshottable;
 use zerocopy::IntoBytes;
 #[cfg(all(feature = "kvm", feature = "sev_snp"))]
 use zerocopy::{FromBytes, FromZeros};

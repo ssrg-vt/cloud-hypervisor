@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use signal_hook::iterator::{Handle, Signals};
 use thiserror::Error;
 use tracer::trace_scoped;
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 #[cfg(feature = "migration")]
 use vm_memory::GuestMemoryAtomic;
 use vm_memory::bitmap::AtomicBitmap;
@@ -45,7 +46,6 @@ use vm_memory::bitmap::AtomicBitmap;
 use vm_migration::protocol::*;
 #[cfg(feature = "migration")]
 use vm_migration::{MemoryMigrationContext, OngoingMigrationContext};
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::unblock_signal;
 #[cfg(feature = "migration")]

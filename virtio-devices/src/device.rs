@@ -19,8 +19,8 @@ use log::{error, info, warn};
 use virtio_bindings::virtio_config::VIRTIO_F_ACCESS_PLATFORM;
 use virtio_queue::Queue;
 use vm_device::UserspaceMapping;
+use vm_lifecycle::{MigratableError, Pausable};
 use vm_memory::{GuestAddress, GuestMemoryAtomic};
-use vm_migration::{MigratableError, Pausable};
 use vm_virtio::{AccessPlatform, VirtioDeviceType};
 use vmm_sys_util::eventfd::EventFd;
 

@@ -44,7 +44,7 @@ mshv = [
   "virtio-devices/mshv",
   "vm-device/mshv",
 ]
-migration = []
+migration = ["dep:vm-migration"]
 numa = []
 pvmemcontrol = ["devices/pvmemcontrol"]
 seccomp = ["dep:seccompiler", "virtio-devices/seccomp"]
@@ -169,7 +169,8 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
+vm-migration = { path = "../vm-migration", optional = true }
 vm-virtio = { path = "../vm-virtio" }
 vmm-sys-util = { workspace = true, features = ["with-serde"] }
 zbus = { version = "5.15.0", optional = true }

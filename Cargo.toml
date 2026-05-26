@@ -35,6 +35,7 @@ members = [
   "virtio-devices",
   "vm-allocator",
   "vm-device",
+  "vm-lifecycle",
   "vm-migration",
   "vm-virtio",
   "vmm",

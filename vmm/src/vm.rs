@@ -71,15 +71,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracer::trace_scoped;
 use vm_device::Bus;
+use vm_lifecycle::{
+    MemoryRangeTable, Migratable, MigratableError, Pausable, Snapshot, Snapshottable,
+    Transportable, snapshot_from_id,
+};
 #[cfg(feature = "tdx")]
 use vm_memory::GuestMemory;
 #[cfg(feature = "tdx")]
 use vm_memory::{Address, ByteValued, GuestMemoryRegion, ReadVolatile};
 use vm_memory::{Bytes, GuestAddress, GuestAddressSpace, GuestMemoryAtomic};
-use vm_migration::protocol::{MemoryRangeTable, Request, Response};
-use vm_migration::{
-    Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, snapshot_from_id,
-};
+#[cfg(feature = "migration")]
+use vm_migration::protocol::{Request, Response};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 
@@ -3051,6 +3053,7 @@ impl Vm {
             .virtio_mem_plugged_size()
     }
 
+    #[cfg(feature = "migration")]
     pub fn send_memory_fds(
         &mut self,
         socket: &mut UnixStream,
