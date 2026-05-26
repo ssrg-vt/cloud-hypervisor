@@ -16,7 +16,6 @@ use std::{io, result};
 use anyhow::anyhow;
 use event_monitor::event;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use virtio_queue::{DescriptorChain, Queue, QueueT};
@@ -34,7 +33,7 @@ use super::{
     EpollHelperHandler, Error as DeviceError, VIRTIO_F_ACCESS_PLATFORM, VIRTIO_F_VERSION_1,
     VirtioCommon, VirtioDevice, VirtioDeviceType,
 };
-use crate::seccomp_filters::Thread;
+use crate::seccomp::{SeccompAction, Thread};
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt, VirtioInterruptType};
 

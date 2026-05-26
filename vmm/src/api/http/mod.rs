@@ -18,7 +18,6 @@ use log::{error, info};
 use micro_http::{
     Body, HttpServer, MediaType, Method, Request, Response, ServerError, StatusCode, Version,
 };
-use seccompiler::{SeccompAction, apply_filter};
 use serde_json::Error as SerdeError;
 use thiserror::Error;
 use vmm_sys_util::eventfd::EventFd;
@@ -33,7 +32,7 @@ use crate::api::{
     VmResizeZone, VmRestore, VmResume, VmSendMigration, VmShutdown, VmSnapshot,
 };
 use crate::landlock::Landlock;
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::{Error as VmmError, Result};
 
 pub mod http_endpoint;

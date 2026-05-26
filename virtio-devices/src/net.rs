@@ -23,7 +23,6 @@ use net_util::{
     CtrlQueue, MacAddr, NetCounters, NetQueuePair, OpenTapError, RxVirtio, Tap, TapError, TxVirtio,
     VirtioNetConfig, build_net_config_space, build_net_config_space_with_mq, open_tap,
 };
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use virtio_bindings::virtio_config::*;
@@ -40,7 +39,7 @@ use super::{
     EpollHelperHandler, Error as DeviceError, RateLimiterConfig, VirtioCommon, VirtioDevice,
     VirtioDeviceType, VirtioInterruptType,
 };
-use crate::seccomp_filters::Thread;
+use crate::seccomp::{SeccompAction, Thread};
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 

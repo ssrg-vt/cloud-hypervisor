@@ -21,13 +21,12 @@ use devices::legacy::Pl011;
 use devices::legacy::Serial;
 use libc::EFD_NONBLOCK;
 use log::{error, info, warn};
-use seccompiler::{SeccompAction, apply_filter};
 use serial_buffer::SerialBuffer;
 use thiserror::Error;
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::console_devices::ConsoleTransport;
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -89,11 +88,11 @@ pub enum Error {
 
     /// Cannot create seccomp filter.
     #[error("Error creating seccomp filter")]
-    CreateSeccompFilter(seccompiler::Error),
+    CreateSeccompFilter(crate::seccomp::Error),
 
     /// Cannot apply seccomp filter.
     #[error("Error applying seccomp filter")]
-    ApplySeccompFilter(seccompiler::Error),
+    ApplySeccompFilter(crate::seccomp::Error),
 }
 pub type Result<T> = result::Result<T, Error>;
 

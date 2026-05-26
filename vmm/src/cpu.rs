@@ -64,7 +64,6 @@ use linux_loader::elf::Elf64_Nhdr;
 ))]
 use log::debug;
 use log::{error, info, warn};
-use seccompiler::{SeccompAction, apply_filter};
 use thiserror::Error;
 use tracer::trace_scoped;
 use vm_device::BusDevice;
@@ -89,7 +88,7 @@ use crate::coredump::{
 };
 #[cfg(feature = "guest_debug")]
 use crate::gdb::{Debuggable, DebuggableError, get_raw_tid};
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 #[cfg(target_arch = "x86_64")]
 use crate::vm::physical_bits;
 use crate::vm_config::{CoreScheduling, CpusConfig};
@@ -176,10 +175,10 @@ pub enum Error {
     DesiredVCpuCountExceedsMax,
 
     #[error("Cannot create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Cannot apply seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Error starting vCPU after restore")]
     StartRestoreVcpu(#[source] anyhow::Error),

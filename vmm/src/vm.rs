@@ -67,7 +67,6 @@ use linux_loader::loader::elf::PvhBootCapability::PvhEntryPresent;
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
 use linux_loader::loader::pe::Error::InvalidImageMagicNumber;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracer::trace_scoped;
@@ -106,6 +105,7 @@ use crate::migration::get_vm_snapshot;
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::migration::url_to_file;
 use crate::migration::{SNAPSHOT_CONFIG_FILE, SNAPSHOT_STATE_FILE, url_to_path};
+use crate::seccomp::SeccompAction;
 #[cfg(all(
     feature = "kvm",
     feature = "sev_snp",
@@ -258,10 +258,10 @@ pub enum Error {
     InvalidNumaConfig,
 
     #[error("Cannot create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Cannot apply seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Failed resizing a memory zone")]
     ResizeZone,

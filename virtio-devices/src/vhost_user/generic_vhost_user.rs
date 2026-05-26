@@ -8,7 +8,6 @@ use std::sync::{Arc, Barrier, Mutex};
 
 use event_monitor::event;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use vhost::vhost_user::message::{
     VhostUserConfigFlags, VhostUserProtocolFeatures, VhostUserVirtioFeatures,
 };
@@ -21,7 +20,7 @@ use vmm_sys_util::eventfd::EventFd;
 
 use super::vu_common_ctrl::VhostUserHandle;
 use super::{Error, Result};
-use crate::seccomp_filters::Thread;
+use crate::seccomp::{SeccompAction, Thread};
 use crate::thread_helper::spawn_virtio_thread;
 use crate::vhost_user::{VhostUserCommon, VhostUserState};
 use crate::{

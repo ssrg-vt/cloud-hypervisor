@@ -79,7 +79,6 @@ use pci::{MmioRegion, VfioDmaMapping, VfioPciDevice};
 #[cfg(feature = "vfio-user")]
 use pci::{VfioUserDmaMapping, VfioUserPciDevice, VfioUserPciDeviceError};
 use rate_limiter::group::RateLimiterGroup;
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracer::trace_scoped;
@@ -125,6 +124,7 @@ use crate::device_tree::{DeviceNode, DeviceTree};
 use crate::interrupt::{LegacyUserspaceInterruptManager, MsiInterruptManager};
 use crate::memory_manager::{Error as MemoryManagerError, MEMORY_MANAGER_ACPI_SIZE, MemoryManager};
 use crate::pci_segment::PciSegment;
+use crate::seccomp::SeccompAction;
 use crate::serial_manager::{Error as SerialManagerError, SerialManager};
 #[cfg(feature = "ivshmem")]
 use crate::vm_config::IvshmemConfig;

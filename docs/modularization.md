@@ -98,6 +98,10 @@ is enabled by default and forwarded from `cloud-hypervisor` to `vmm`. Builds
 without `http_api` hide `--api-socket`, do not compile `micro_http`, and omit
 HTTP API thread startup/shutdown.
 
+The D-Bus API server is optional through the existing `dbus_api` feature. The
+feature is disabled by default. Builds without `dbus_api` hide the D-Bus CLI
+options, do not compile `zbus`, and omit D-Bus API thread startup/shutdown.
+
 VFIO passthrough support is now optional through the `vfio`, `vfio-kvm`, and
 `vfio-mshv` features. The KVM default build enables `vfio-kvm` to preserve the
 standard feature set. Builds without VFIO do not compile the `vfio-ioctls`,
@@ -109,6 +113,11 @@ is enabled by default to preserve the standard build. Builds without
 `vfio-user` hide the `--user-device` CLI option, do not compile the
 `vfio_user` dependency, and reject VFIO-user device configuration with
 `ComponentFeatureDisabled("vfio-user")`.
+
+Seccomp support is now optional through the `seccomp` feature. The feature is
+enabled by default and forwarded from `cloud-hypervisor` to `vmm` and
+`virtio-devices`. Builds without `seccomp` hide the `--seccomp` CLI option, use
+no-op seccomp filter plumbing, and do not compile the `seccompiler` crate.
 
 ## Further Modularization Candidates
 
@@ -133,8 +142,6 @@ disabled. These warnings should be cleaned up.
 
 Other VMM components can be made optional:
 
-- Seccomp
-- D-Bus API
 - Migration
 - Snapshot and restore
 - NUMA

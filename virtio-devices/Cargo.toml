@@ -30,6 +30,7 @@ mshv = ["pci/mshv"]
 net = ["dep:net_util"]
 pmem = []
 rng = []
+seccomp = ["dep:seccompiler"]
 sev_snp = ["mshv-ioctls"]
 vdpa = ["dep:vhost"]
 vhost-user = ["dep:block", "dep:net_util", "dep:vhost"]
@@ -49,7 +50,7 @@ mshv-ioctls = { workspace = true, optional = true }
 net_util = { path = "../net_util", optional = true }
 pci = { path = "../pci" }
 rate_limiter = { path = "../rate_limiter" }
-seccompiler = { workspace = true }
+seccompiler = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_with = { workspace = true, default-features = false, features = [
   "macros",

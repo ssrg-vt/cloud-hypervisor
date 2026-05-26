@@ -23,7 +23,6 @@ jiff = { workspace = true }
 libc = { workspace = true }
 log = { workspace = true, features = ["std"] }
 option_parser = { path = "../option_parser" }
-seccompiler = { workspace = true }
 serde_json = { workspace = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
@@ -52,6 +51,7 @@ default = [
   "io_uring",
   "kvm",
   "landlock",
+  "seccomp",
   "tpm",
   "vfio-kvm",
   "vfio-user",
@@ -73,6 +73,7 @@ kvm = ["vmm/kvm"]
 landlock = ["vmm/landlock"]
 mshv = ["vmm/mshv"]
 pvmemcontrol = ["vmm/pvmemcontrol"]
+seccomp = ["vmm/seccomp"]
 sev_snp = ["igvm", "mshv", "vmm/sev_snp"]
 tdx = ["vmm/tdx"]
 tpm = ["dep:tpm", "vmm/tpm"]

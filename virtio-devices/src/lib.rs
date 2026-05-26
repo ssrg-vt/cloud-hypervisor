@@ -35,6 +35,8 @@ pub mod net;
 mod pmem;
 #[cfg(feature = "rng")]
 mod rng;
+pub mod seccomp;
+#[cfg(feature = "seccomp")]
 pub mod seccomp_filters;
 mod thread_helper;
 pub mod transport;
@@ -140,7 +142,7 @@ pub enum ActivateError {
     #[error("Failed to setup vhost-user daemon")]
     VhostUserSetup(#[source] vhost_user::Error),
     #[error("Failed to create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
     #[error("Failed to create rate limiter")]
     CreateRateLimiter(#[source] std::io::Error),
     #[cfg(feature = "vdpa")]

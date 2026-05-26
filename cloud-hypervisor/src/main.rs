@@ -19,7 +19,7 @@ use event_monitor::event;
 use libc::EFD_NONBLOCK;
 use log::{LevelFilter, error, info, warn};
 use option_parser::OptionParser;
-use seccompiler::SeccompAction;
+#[cfg(feature = "seccomp")]
 use signal_hook::consts::SIGSYS;
 use thiserror::Error;
 use vmm::api::ApiAction;
@@ -30,6 +30,7 @@ use vmm::api::http::http_api_graceful_shutdown;
 use vmm::config::{RestoreConfig, VmParams};
 #[cfg(feature = "landlock")]
 use vmm::landlock::{Landlock, LandlockError};
+use vmm::seccomp::SeccompAction;
 use vmm::vm_config;
 #[cfg(feature = "vfio")]
 use vmm::vm_config::DeviceConfig;
@@ -423,6 +424,7 @@ fn get_cli_options_sorted(
             .help(RngConfig::SYNTAX)
             .default_value(default_rng)
             .group("vm-config"),
+        #[cfg(feature = "seccomp")]
         Arg::new("seccomp")
             .long("seccomp")
             .num_args(1)
@@ -559,6 +561,7 @@ fn start_vmm(
     let api_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateApiEventFd)?;
 
     let api_request_sender_clone = api_request_sender.clone();
+    #[cfg(feature = "seccomp")]
     let seccomp_action = if let Some(seccomp_value) = cmd_arguments.get_one::<String>("seccomp") {
         match seccomp_value as &str {
             "true" => SeccompAction::Trap,
@@ -572,7 +575,10 @@ fn start_vmm(
     } else {
         SeccompAction::Trap
     };
+    #[cfg(not(feature = "seccomp"))]
+    let seccomp_action = SeccompAction::Allow;
 
+    #[cfg(feature = "seccomp")]
     if seccomp_action == SeccompAction::Trap {
         // SAFETY: We only using signal_hook for managing signals and only execute signal
         // handler safe functions (writing to stderr) and manipulating signals.

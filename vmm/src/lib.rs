@@ -32,7 +32,6 @@ use libc::{EFD_NONBLOCK, SIGINT, SIGTERM, TCSANOW, tcsetattr, termios};
 use log::{debug, error, info, trace, warn};
 use memory_manager::MemoryManagerSnapshotData;
 use pci::PciBdf;
-use seccompiler::{SeccompAction, apply_filter};
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 use signal_hook::iterator::{Handle, Signals};
@@ -65,7 +64,7 @@ use crate::migration::{recv_vm_config, recv_vm_state};
 use crate::migration_transport::{
     ReceiveAdditionalConnections, ReceiveListener, SendAdditionalConnections, SocketStream,
 };
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::vm::{Error as VmError, Vm, VmState};
 use crate::vm_config::{
     DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PmemConfig,
@@ -93,6 +92,8 @@ pub mod memory_manager;
 pub mod migration;
 pub mod migration_transport;
 mod pci_segment;
+pub mod seccomp;
+#[cfg(feature = "seccomp")]
 pub mod seccomp_filters;
 mod serial_manager;
 #[cfg(all(
@@ -187,11 +188,11 @@ pub enum Error {
 
     /// Cannot create seccomp filter
     #[error("Error creating seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     /// Cannot apply seccomp filter
     #[error("Error applying seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     /// Error activating virtio devices
     #[error("Error activating virtio devices")]
@@ -388,6 +389,8 @@ pub fn feature_list() -> Vec<String> {
         "landlock".to_string(),
         #[cfg(feature = "mshv")]
         "mshv".to_string(),
+        #[cfg(feature = "seccomp")]
+        "seccomp".to_string(),
         #[cfg(feature = "sev_snp")]
         "sev_snp".to_string(),
         #[cfg(feature = "tdx")]

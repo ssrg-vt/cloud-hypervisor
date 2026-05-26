@@ -9,11 +9,10 @@ use std::sync::atomic::AtomicU8;
 use std::thread::{self, JoinHandle};
 
 use log::error;
-use seccompiler::{SeccompAction, apply_filter};
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::epoll_helper::EpollHelperError;
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::{ActivateError, VirtioInterrupt, mark_device_needs_reset};
 
 #[allow(clippy::too_many_arguments)]

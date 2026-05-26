@@ -173,11 +173,11 @@ pub enum ApiError {
 
     /// Cannot create seccomp filter
     #[error("Cannot create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     /// Cannot apply seccomp filter
     #[error("Cannot apply seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     /// The disk could not be added to the VM.
     #[error("The disk could not be added to the VM")]
