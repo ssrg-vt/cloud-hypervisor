@@ -389,6 +389,8 @@ pub fn feature_list() -> Vec<String> {
         "landlock".to_string(),
         #[cfg(feature = "mshv")]
         "mshv".to_string(),
+        #[cfg(feature = "numa")]
+        "numa".to_string(),
         #[cfg(feature = "seccomp")]
         "seccomp".to_string(),
         #[cfg(feature = "sev_snp")]

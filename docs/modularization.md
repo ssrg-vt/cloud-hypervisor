@@ -119,6 +119,11 @@ enabled by default and forwarded from `cloud-hypervisor` to `vmm` and
 `virtio-devices`. Builds without `seccomp` hide the `--seccomp` CLI option, use
 no-op seccomp filter plumbing, and do not compile the `seccompiler` crate.
 
+NUMA configuration support is now optional through the `numa` feature. The
+feature is enabled by default and forwarded from `cloud-hypervisor` to `vmm`.
+Builds without `numa` hide the `--numa` CLI option, skip NUMA command-line
+parsing, and reject NUMA configuration during validation.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -144,7 +149,6 @@ Other VMM components can be made optional:
 
 - Migration
 - Snapshot and restore
-- NUMA
 - ACPI hotplug
 - Serial, console, and debug-console support
 - `fw_cfg`

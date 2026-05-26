@@ -51,6 +51,7 @@ default = [
   "io_uring",
   "kvm",
   "landlock",
+  "numa",
   "seccomp",
   "tpm",
   "vfio-kvm",
@@ -72,6 +73,7 @@ ivshmem = ["vmm/ivshmem"]
 kvm = ["vmm/kvm"]
 landlock = ["vmm/landlock"]
 mshv = ["vmm/mshv"]
+numa = ["vmm/numa"]
 pvmemcontrol = ["vmm/pvmemcontrol"]
 seccomp = ["vmm/seccomp"]
 sev_snp = ["igvm", "mshv", "vmm/sev_snp"]

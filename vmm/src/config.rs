@@ -158,6 +158,7 @@ pub enum Error {
     #[error("Error parsing --restore")]
     ParseRestore(#[source] OptionParserError),
     /// Failed parsing NUMA parameters
+    #[cfg(feature = "numa")]
     #[error("Error parsing --numa")]
     ParseNuma(#[source] OptionParserError),
     /// Failed validating configuration
@@ -256,6 +257,9 @@ pub enum ValidationError {
     /// Trying to use VFIO without PCI
     #[error("Using VFIO without PCI support is unsupported")]
     VfioUnsupported,
+    /// Trying to use NUMA when it is compiled out.
+    #[error("NUMA support is disabled")]
+    NumaFeatureDisabled,
     /// CPU topology count doesn't match max
     #[error("Product of CPU topology parts does not match maximum vCPU")]
     CpuTopologyCount,
@@ -480,6 +484,7 @@ pub struct VmParams<'a> {
     #[cfg(feature = "pvmemcontrol")]
     pub pvmemcontrol: bool,
     pub pvpanic: bool,
+    #[cfg(feature = "numa")]
     pub numa: Option<Vec<&'a str>>,
     pub watchdog: bool,
     #[cfg(feature = "guest_debug")]
@@ -554,6 +559,7 @@ impl<'a> VmParams<'a> {
         #[cfg(feature = "pvmemcontrol")]
         let pvmemcontrol = args.get_flag("pvmemcontrol");
         let pvpanic = args.get_flag("pvpanic");
+        #[cfg(feature = "numa")]
         let numa: Option<Vec<&str>> = args
             .get_many::<String>("numa")
             .map(|x| x.map(|y| y as &str).collect());
@@ -611,6 +617,7 @@ impl<'a> VmParams<'a> {
             #[cfg(feature = "pvmemcontrol")]
             pvmemcontrol,
             pvpanic,
+            #[cfg(feature = "numa")]
             numa,
             watchdog,
             #[cfg(feature = "guest_debug")]
@@ -2443,6 +2450,7 @@ impl VsockConfig {
     }
 }
 
+#[cfg(feature = "numa")]
 impl NumaConfig {
     pub const SYNTAX: &'static str = "Settings related to a given NUMA node \
         \"guest_numa_id=<node_id>,cpus=<cpus_id>,distances=<list_of_distances_to_destination_nodes>,\
@@ -3196,6 +3204,12 @@ impl VmConfig {
             Some(platform_config) => platform_config.num_pci_segments,
             None => 1,
         };
+        #[cfg(not(feature = "numa"))]
+        if self.numa.is_some() {
+            return Err(ValidationError::NumaFeatureDisabled);
+        }
+
+        #[cfg(feature = "numa")]
         if let Some(numa) = &self.numa {
             let mut used_numa_node_memory_zones = HashMap::new();
             let mut used_pci_segments = HashMap::new();
@@ -3404,7 +3418,9 @@ impl VmConfig {
 
         let platform = vm_params.platform.map(PlatformConfig::parse).transpose()?;
 
+        #[cfg(feature = "numa")]
         let mut numa: Option<Box<[NumaConfig]>> = None;
+        #[cfg(feature = "numa")]
         if let Some(numa_list) = &vm_params.numa {
             let mut numa_config_list = Vec::new();
             for item in numa_list.iter() {
@@ -3413,6 +3429,8 @@ impl VmConfig {
             }
             numa = Some(numa_config_list.into_boxed_slice());
         }
+        #[cfg(not(feature = "numa"))]
+        let numa = None;
 
         #[cfg(not(feature = "igvm"))]
         let payload_present = vm_params.kernel.is_some() || vm_params.firmware.is_some();

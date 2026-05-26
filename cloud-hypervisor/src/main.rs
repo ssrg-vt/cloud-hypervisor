@@ -40,14 +40,16 @@ use vmm::vm_config::FwCfgConfig;
 use vmm::vm_config::IvshmemConfig;
 #[cfg(feature = "landlock")]
 use vmm::vm_config::LandlockConfig;
+#[cfg(feature = "numa")]
+use vmm::vm_config::NumaConfig;
 #[cfg(feature = "tpm")]
 use vmm::vm_config::TpmConfig;
 #[cfg(feature = "vfio-user")]
 use vmm::vm_config::UserDeviceConfig;
 use vmm::vm_config::{
     BalloonConfig, ConsoleConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig,
-    NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig,
-    SerialConfig, VdpaConfig, VmConfig, VsockConfig,
+    PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig, SerialConfig,
+    VdpaConfig, VmConfig, VsockConfig,
 };
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
@@ -372,6 +374,7 @@ fn get_cli_options_sorted(
             .num_args(0)
             .action(ArgAction::SetTrue)
             .group("vmm-config"),
+        #[cfg(feature = "numa")]
         Arg::new("numa")
             .long("numa")
             .help(NumaConfig::SYNTAX)
