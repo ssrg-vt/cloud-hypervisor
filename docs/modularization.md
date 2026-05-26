@@ -124,6 +124,12 @@ feature is enabled by default and forwarded from `cloud-hypervisor` to `vmm`.
 Builds without `numa` hide the `--numa` CLI option, skip NUMA command-line
 parsing, and reject NUMA configuration during validation.
 
+The `fw_cfg`, `pvmemcontrol`, and `ivshmem` components are optional through
+their existing feature gates. The `cloud-hypervisor` crate forwards each feature
+to `vmm`, and `vmm` forwards the device-specific pieces to `devices` where
+needed. Builds without these features hide their CLI options and avoid compiling
+their device modules.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -151,9 +157,6 @@ Other VMM components can be made optional:
 - Snapshot and restore
 - ACPI hotplug
 - Serial, console, and debug-console support
-- `fw_cfg`
-- `pvmemcontrol`
-- `ivshmem`
 
 Architecture and platform support can be split more deeply:
 
