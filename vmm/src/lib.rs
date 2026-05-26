@@ -20,11 +20,13 @@ use std::{io, result, thread};
 use anyhow::{Context, anyhow};
 #[cfg(feature = "dbus_api")]
 use api::dbus::{DBusApiOptions, DBusApiShutdownChannels};
+#[cfg(feature = "http_api")]
 use api::http::HttpApiHandle;
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 use arch::x86_64::MAX_SUPPORTED_CPUS_LEGACY;
 use console_devices::{ConsoleInfo, pre_create_console_devices};
 use event_monitor::event;
+#[cfg(feature = "landlock")]
 use landlock::LandlockError;
 use libc::{EFD_NONBLOCK, SIGINT, SIGTERM, TCSANOW, tcsetattr, termios};
 use log::{debug, error, info, trace, warn};
@@ -54,6 +56,7 @@ use crate::api::{
 use crate::config::{MemoryRestoreMode, RestoreConfig, add_to_config};
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::coredump::GuestDebuggable;
+#[cfg(feature = "landlock")]
 use crate::landlock::Landlock;
 use crate::memory_manager::MemoryManager;
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
@@ -84,6 +87,7 @@ mod gdb;
 #[cfg(feature = "igvm")]
 mod igvm;
 pub mod interrupt;
+#[cfg(feature = "landlock")]
 pub mod landlock;
 pub mod memory_manager;
 pub mod migration;
@@ -196,10 +200,12 @@ pub enum Error {
     /// Error creating API server
     // TODO We should add #[source] here once the type implements Error.
     // Then we also can remove the `: {}` to align with the other errors.
+    #[cfg(feature = "http_api")]
     #[error("Error creating API server: {0}")]
     CreateApiServer(micro_http::ServerError),
 
     /// Error binding API server socket
+    #[cfg(feature = "http_api")]
     #[error("Error creation API server's socket")]
     CreateApiServerSocket(#[source] io::Error),
 
@@ -224,10 +230,12 @@ pub enum Error {
     ThreadCleanup(std::boxed::Box<dyn std::any::Any + std::marker::Send>),
 
     /// Cannot create Landlock object
+    #[cfg(feature = "landlock")]
     #[error("Error creating landlock object")]
     CreateLandlock(#[source] LandlockError),
 
     /// Cannot apply landlock based sandboxing
+    #[cfg(feature = "landlock")]
     #[error("Error applying landlock")]
     ApplyLandlock(#[source] LandlockError),
 }
@@ -368,12 +376,16 @@ pub fn feature_list() -> Vec<String> {
         "fw_cfg".to_string(),
         #[cfg(feature = "guest_debug")]
         "guest_debug".to_string(),
+        #[cfg(feature = "http_api")]
+        "http_api".to_string(),
         #[cfg(feature = "igvm")]
         "igvm".to_string(),
         #[cfg(feature = "io_uring")]
         "io_uring".to_string(),
         #[cfg(feature = "kvm")]
         "kvm".to_string(),
+        #[cfg(feature = "landlock")]
+        "landlock".to_string(),
         #[cfg(feature = "mshv")]
         "mshv".to_string(),
         #[cfg(feature = "sev_snp")]
@@ -435,6 +447,7 @@ pub fn start_event_monitor_thread(
                         exit_event.write(1).ok();
                     })?;
             }
+            #[cfg(feature = "landlock")]
             if landlock_enable {
                 Landlock::new()
                     .map_err(Error::CreateLandlock)?
@@ -475,8 +488,8 @@ pub fn start_event_monitor_thread(
 #[allow(clippy::too_many_arguments)]
 pub fn start_vmm_thread(
     vmm_version: VmmVersionInfo,
-    http_path: &Option<String>,
-    http_fd: Option<RawFd>,
+    #[cfg(feature = "http_api")] http_path: &Option<String>,
+    #[cfg(feature = "http_api")] http_fd: Option<RawFd>,
     #[cfg(feature = "dbus_api")] dbus_options: Option<DBusApiOptions>,
     api_event: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -558,6 +571,7 @@ pub fn start_vmm_thread(
         None => None,
     };
 
+    #[cfg(feature = "http_api")]
     let http_api_handle = if let Some(http_path) = http_path {
         Some(api::start_http_path_thread(
             http_path,
@@ -598,6 +612,7 @@ pub fn start_vmm_thread(
         thread_handle: thread,
         #[cfg(feature = "dbus_api")]
         dbus_shutdown_chs,
+        #[cfg(feature = "http_api")]
         http_api_handle,
     })
 }
@@ -640,6 +655,7 @@ pub struct VmmThreadHandle {
     pub thread_handle: thread::JoinHandle<Result<()>>,
     #[cfg(feature = "dbus_api")]
     pub dbus_shutdown_chs: Option<DBusApiShutdownChannels>,
+    #[cfg(feature = "http_api")]
     pub http_api_handle: Option<HttpApiHandle>,
 }
 
@@ -787,7 +803,8 @@ impl Vmm {
                                     return;
                                 }
 
-                            if landlock_enable{
+                            #[cfg(feature = "landlock")]
+                            if landlock_enable {
                                 match Landlock::new() {
                                     Ok(landlock) => {
                                         let _ = landlock.restrict_self().map_err(Error::ApplyLandlock).map_err(|e| {
@@ -1084,6 +1101,7 @@ impl Vmm {
             MigratableError::MigrateReceive(anyhow!("Error creating console devices: {e:?}"))
         })?);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()
@@ -1682,6 +1700,7 @@ impl Vmm {
         )?;
         self.vm = Some(vm);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()
@@ -1820,6 +1839,7 @@ impl Vmm {
     }
 }
 
+#[cfg(feature = "landlock")]
 fn apply_landlock(vm_config: &mut VmConfig) -> result::Result<(), LandlockError> {
     vm_config.apply_landlock()?;
     Ok(())
@@ -1837,6 +1857,7 @@ impl RequestHandler for Vmm {
         self.console_info =
             Some(pre_create_console_devices(self).map_err(VmError::CreateConsoleDevices)?);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()

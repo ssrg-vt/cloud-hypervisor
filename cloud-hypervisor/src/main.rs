@@ -8,7 +8,9 @@ mod logger;
 mod test_util;
 
 use std::fs::File;
-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+#[cfg(feature = "http_api")]
+use std::os::unix::io::RawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::sync::mpsc::channel;
 use std::{env, io};
 
@@ -23,22 +25,25 @@ use thiserror::Error;
 use vmm::api::ApiAction;
 #[cfg(feature = "dbus_api")]
 use vmm::api::dbus::{DBusApiOptions, dbus_api_graceful_shutdown};
+#[cfg(feature = "http_api")]
 use vmm::api::http::http_api_graceful_shutdown;
 use vmm::config::{RestoreConfig, VmParams};
+#[cfg(feature = "landlock")]
 use vmm::landlock::{Landlock, LandlockError};
 use vmm::vm_config;
 #[cfg(feature = "fw_cfg")]
 use vmm::vm_config::FwCfgConfig;
 #[cfg(feature = "ivshmem")]
 use vmm::vm_config::IvshmemConfig;
-use vmm::vm_config::{
-    BalloonConfig, ConsoleConfig, DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig,
-    LandlockConfig, NetConfig, NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig,
-    RateLimiterGroupConfig, RngConfig, SerialConfig, UserDeviceConfig, VdpaConfig, VmConfig,
-    VsockConfig,
-};
+#[cfg(feature = "landlock")]
+use vmm::vm_config::LandlockConfig;
 #[cfg(feature = "tpm")]
 use vmm::vm_config::TpmConfig;
+use vmm::vm_config::{
+    BalloonConfig, ConsoleConfig, DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig,
+    NetConfig, NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig,
+    RngConfig, SerialConfig, UserDeviceConfig, VdpaConfig, VmConfig, VsockConfig,
+};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
 
@@ -75,6 +80,7 @@ enum Error {
     ThreadJoin(std::boxed::Box<dyn std::any::Any + std::marker::Send>),
     #[error("VMM thread exited with error")]
     VmmThread(#[source] vmm::Error),
+    #[cfg(feature = "http_api")]
     #[error("Error parsing --api-socket")]
     ParsingApiSocket(#[source] std::num::ParseIntError),
     #[error("Error parsing --event-monitor")]
@@ -103,10 +109,13 @@ enum Error {
     LoggerFormat(#[source] logger::Error),
     #[error("Error setting up logger")]
     LoggerSetup(#[source] log::SetLoggerError),
+    #[cfg(feature = "http_api")]
     #[error("Failed to gracefully shutdown http api")]
     HttpApiShutdown(#[source] vmm::Error),
+    #[cfg(feature = "landlock")]
     #[error("Failed to create Landlock object")]
     CreateLandlock(#[source] LandlockError),
+    #[cfg(feature = "landlock")]
     #[error("Failed to apply Landlock")]
     ApplyLandlock(#[source] LandlockError),
 }
@@ -151,6 +160,7 @@ fn get_cli_options_sorted(
     default_rng: String,
 ) -> Box<[Arg]> {
     [
+        #[cfg(feature = "http_api")]
         Arg::new("api-socket")
             .long("api-socket")
             .help("HTTP API socket (UNIX domain socket): path=<path> or fd=<fd>.")
@@ -285,6 +295,7 @@ fn get_cli_options_sorted(
             )
             .num_args(1)
             .group("vm-payload"),
+        #[cfg(feature = "landlock")]
         Arg::new("landlock")
             .long("landlock")
             .num_args(0)
@@ -292,6 +303,7 @@ fn get_cli_options_sorted(
             .action(ArgAction::SetTrue)
             .default_value("false")
             .group("vm-config"),
+        #[cfg(feature = "landlock")]
         Arg::new("landlock-rules")
             .long("landlock-rules")
             .help(LandlockConfig::SYNTAX)
@@ -484,6 +496,7 @@ fn create_app(default_vcpus: String, default_memory: String, default_rng: String
         .args(args)
 }
 
+#[cfg(feature = "http_api")]
 fn parse_api_socket(cmd_arguments: &ArgMatches) -> Result<(Option<String>, Option<RawFd>), Error> {
     if let Some(socket_config) = cmd_arguments.get_one::<String>("api-socket") {
         let mut parser = OptionParser::new();
@@ -512,8 +525,8 @@ fn parse_api_socket(cmd_arguments: &ArgMatches) -> Result<(Option<String>, Optio
 
 fn start_vmm(
     cmd_arguments: &ArgMatches,
-    api_socket_path: &Option<String>,
-    api_socket_fd: Option<RawFd>,
+    #[cfg(feature = "http_api")] api_socket_path: &Option<String>,
+    #[cfg(feature = "http_api")] api_socket_fd: Option<RawFd>,
 ) -> Result<(), Error> {
     let log_level = match cmd_arguments.get_count("v") {
         0 => LevelFilter::Warn,
@@ -615,7 +628,10 @@ fn start_vmm(
     let vm_debug_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateDebugEventFd)?;
 
     let exit_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateExitEventFd)?;
+    #[cfg(feature = "landlock")]
     let landlock_enable = cmd_arguments.get_flag("landlock");
+    #[cfg(not(feature = "landlock"))]
+    let landlock_enable = false;
     let no_shutdown = cmd_arguments.get_flag("no-shutdown");
 
     #[allow(unused_mut)]
@@ -696,7 +712,9 @@ fn start_vmm(
 
     let vmm_thread_handle = vmm::start_vmm_thread(
         vmm::VmmVersionInfo::new(env!("BUILD_VERSION"), env!("CARGO_PKG_VERSION")),
+        #[cfg(feature = "http_api")]
         api_socket_path,
+        #[cfg(feature = "http_api")]
         api_socket_fd,
         #[cfg(feature = "dbus_api")]
         dbus_options,
@@ -761,6 +779,7 @@ fn start_vmm(
         warn!("writing to exit EventFd: {e}");
     }
 
+    #[cfg(feature = "landlock")]
     if landlock_enable {
         Landlock::new()
             .map_err(Error::CreateLandlock)?
@@ -774,6 +793,7 @@ fn start_vmm(
         .map_err(Error::ThreadJoin)?
         .map_err(Error::VmmThread)?;
 
+    #[cfg(feature = "http_api")]
     if let Some(api_handle) = vmm_thread_handle.http_api_handle {
         http_api_graceful_shutdown(api_handle).map_err(Error::HttpApiShutdown)?;
     }
@@ -889,6 +909,7 @@ fn main() {
         warn!("Error expanding FD table: {e}");
     }
 
+    #[cfg(feature = "http_api")]
     let (api_socket_path, api_socket_fd) = match parse_api_socket(&cmd_arguments) {
         Ok(p) => p,
         Err(top_error) => {
@@ -897,8 +918,15 @@ fn main() {
         }
     };
 
-    let vmm_result = start_vmm(&cmd_arguments, &api_socket_path, api_socket_fd);
+    let vmm_result = start_vmm(
+        &cmd_arguments,
+        #[cfg(feature = "http_api")]
+        &api_socket_path,
+        #[cfg(feature = "http_api")]
+        api_socket_fd,
+    );
 
+    #[cfg(feature = "http_api")]
     if let Some(ref p) = api_socket_path {
         let _ = std::fs::remove_file(p);
     }

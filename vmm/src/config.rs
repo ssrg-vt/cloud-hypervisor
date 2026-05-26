@@ -27,6 +27,7 @@ use virtio_devices::block::MINIMUM_BLOCK_QUEUE_SIZE;
 use virtio_devices::vhost_user::VIRTIO_FS_TAG_LEN;
 use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
 
+#[cfg(feature = "landlock")]
 use crate::landlock::LandlockAccess;
 use crate::vm_config::*;
 
@@ -206,9 +207,11 @@ pub enum Error {
     /// Missing path for ivsmem device
     #[error("Error parsing --ivshmem: path missing")]
     ParseIvshmemPathMissing,
+    #[cfg(feature = "landlock")]
     /// Error parsing Landlock rules
     #[error("Error parsing --landlock-rules")]
     ParseLandlockRules(#[source] OptionParserError),
+    #[cfg(feature = "landlock")]
     /// Missing fields in Landlock rules
     #[error("Error parsing --landlock-rules: path/access field missing")]
     ParseLandlockMissingFields,
@@ -379,9 +382,11 @@ pub enum ValidationError {
     /// Prefault cannot be combined with on-demand restore
     #[error("'prefault' cannot be combined with 'memory_restore_mode=ondemand'")]
     InvalidRestorePrefaultWithOnDemand,
+    #[cfg(feature = "landlock")]
     /// Path provided in landlock-rules doesn't exist
     #[error("Path {0:?} provided in landlock-rules does not exist")]
     LandlockPathDoesNotExist(PathBuf),
+    #[cfg(feature = "landlock")]
     /// Access provided in landlock-rules in invalid
     #[error("access provided in landlock-rules in invalid")]
     InvalidLandlockAccess(String),
@@ -558,10 +563,16 @@ impl<'a> VmParams<'a> {
         let igvm = args.get_one::<String>("igvm").map(|x| x as &str);
         #[cfg(feature = "sev_snp")]
         let host_data = args.get_one::<String>("host-data").map(|x| x as &str);
+        #[cfg(feature = "landlock")]
         let landlock_enable = args.get_flag("landlock");
+        #[cfg(not(feature = "landlock"))]
+        let landlock_enable = false;
+        #[cfg(feature = "landlock")]
         let landlock_rules: Option<Vec<&str>> = args
             .get_many::<String>("landlock-rules")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "landlock"))]
+        let landlock_rules = None;
         #[cfg(feature = "fw_cfg")]
         let fw_cfg_config: Option<&str> =
             args.get_one::<String>("fw-cfg-config").map(|x| x as &str);
@@ -2753,6 +2764,7 @@ impl LandlockConfig {
     pub const SYNTAX: &'static str = "Landlock parameters \
         \"path=<path/to/{file/dir}>,access=[rw]\"";
 
+    #[cfg(feature = "landlock")]
     pub fn parse(landlock_rule: &str) -> Result<Self> {
         let mut parser = OptionParser::new();
         parser.add("path").add("access");
@@ -2778,6 +2790,7 @@ impl LandlockConfig {
         Ok(LandlockConfig { path, access })
     }
 
+    #[cfg(feature = "landlock")]
     pub fn validate(&self) -> ValidationResult<()> {
         if !self.path.exists() {
             return Err(ValidationError::LandlockPathDoesNotExist(self.path.clone()));
@@ -3239,6 +3252,7 @@ impl VmConfig {
             .map(|p| p.iommu_segments.is_some())
             .unwrap_or_default();
 
+        #[cfg(feature = "landlock")]
         if let Some(landlock_rules) = &self.landlock_rules {
             for landlock_rule in landlock_rules {
                 landlock_rule.validate()?;
@@ -3429,7 +3443,9 @@ impl VmConfig {
         #[cfg(feature = "guest_debug")]
         let gdb = vm_params.gdb;
 
+        #[cfg(feature = "landlock")]
         let mut landlock_rules: Option<Box<[LandlockConfig]>> = None;
+        #[cfg(feature = "landlock")]
         if let Some(ll_rules) = vm_params.landlock_rules {
             landlock_rules = Some(
                 ll_rules
@@ -3439,6 +3455,8 @@ impl VmConfig {
                     .into_boxed_slice(),
             );
         }
+        #[cfg(not(feature = "landlock"))]
+        let landlock_rules = None;
 
         #[cfg(feature = "ivshmem")]
         let mut ivshmem: Option<IvshmemConfig> = None;

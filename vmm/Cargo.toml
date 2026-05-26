@@ -7,10 +7,17 @@ version = "0.1.0"
 
 [features]
 dbus_api = ["blocking", "futures", "zbus"]
-default = ["block-default-formats", "tpm", "virtio-default-devices"]
+default = [
+  "block-default-formats",
+  "http_api",
+  "landlock",
+  "tpm",
+  "virtio-default-devices",
+]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
+http_api = ["dep:micro_http"]
 igvm = ["dep:igvm", "hex", "igvm_defs", "mshv-bindings", "range_map_vec"]
 io_uring = ["block/io_uring"]
 ivshmem = ["devices/ivshmem"]
@@ -24,6 +31,7 @@ kvm = [
   "virtio-devices/kvm",
   "vm-device/kvm",
 ]
+landlock = ["dep:landlock"]
 mshv = [
   "hypervisor/mshv",
   "pci/mshv",
@@ -95,11 +103,11 @@ hypervisor = { path = "../hypervisor" }
 igvm = { workspace = true, optional = true }
 igvm_defs = { workspace = true, optional = true }
 iommufd-ioctls = { workspace = true, optional = true }
-landlock = "0.4.4"
+landlock = { version = "0.4.4", optional = true }
 libc = { workspace = true }
 linux-loader = { workspace = true, features = ["bzimage", "elf", "pe"] }
 log = { workspace = true }
-micro_http = { git = "https://github.com/firecracker-microvm/micro-http", branch = "main" }
+micro_http = { git = "https://github.com/firecracker-microvm/micro-http", branch = "main", optional = true }
 mshv-bindings = { workspace = true, features = [
   "fam-wrappers",
   "with-serde",

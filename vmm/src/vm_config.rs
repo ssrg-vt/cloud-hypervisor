@@ -3,11 +3,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 use std::collections::HashSet;
+#[cfg(feature = "landlock")]
+use std::fs;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "landlock")]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(feature = "landlock")]
+use std::result;
 #[cfg(feature = "fw_cfg")]
 use std::str::FromStr;
-use std::{fs, result};
 
 use block::ImageType;
 pub use block::fcntl::LockGranularityChoice;
@@ -17,12 +22,16 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use virtio_devices::RateLimiterConfig;
 
+#[cfg(feature = "landlock")]
 use crate::Landlock;
+#[cfg(feature = "landlock")]
 use crate::landlock::LandlockError;
 
+#[cfg(feature = "landlock")]
 pub type LandlockResult<T> = result::Result<T, LandlockError>;
 
 /// Trait to apply Landlock on VmConfig elements
+#[cfg(feature = "landlock")]
 pub(crate) trait ApplyLandlock {
     /// Apply Landlock rules to file paths
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()>;
@@ -184,6 +193,7 @@ pub struct MemoryZoneConfig {
     pub mergeable: bool,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for MemoryZoneConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         if let Some(file) = &self.file {
@@ -326,6 +336,7 @@ pub struct DiskConfig {
     pub lock_granularity: LockGranularityChoice,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for DiskConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         if let Some(path) = &self.path {
@@ -451,6 +462,7 @@ impl Default for RngConfig {
     }
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for RngConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         // Rng Path only need read access
@@ -494,6 +506,7 @@ pub fn default_fsconfig_queue_size() -> u16 {
     1024
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for FsConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.socket, "rw")?;
@@ -510,6 +523,7 @@ pub struct GenericVhostUserConfig {
     pub device_type: u32,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for GenericVhostUserConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.socket, "rw")?;
@@ -528,6 +542,7 @@ pub struct PmemConfig {
     pub discard_writes: bool,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for PmemConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         let access = if self.discard_writes { "r" } else { "rw" };
@@ -558,6 +573,7 @@ pub struct CommonConsoleConfig {
     pub socket: Option<PathBuf>,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for CommonConsoleConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         if self.mode == ConsoleOutputMode::Pty {
@@ -597,6 +613,7 @@ impl Default for SerialConfig {
     }
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for SerialConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         self.common.apply_landlock(landlock)
@@ -629,6 +646,7 @@ impl Default for ConsoleConfig {
     }
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for ConsoleConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         self.common.apply_landlock(landlock)
@@ -656,6 +674,7 @@ impl Default for DebugConsoleConfig {
     }
 }
 #[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", feature = "landlock"))]
 impl ApplyLandlock for DebugConsoleConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         if self.mode == ConsoleOutputMode::Pty {
@@ -680,6 +699,7 @@ pub struct DeviceConfig {
     pub x_exclude_mmap_bars: Vec<u64>,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for DeviceConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         let device_path = fs::read_link(self.path.as_path()).map_err(LandlockError::OpenPath)?;
@@ -704,6 +724,7 @@ pub struct UserDeviceConfig {
     pub socket: PathBuf,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for UserDeviceConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.socket, "rw")?;
@@ -724,6 +745,7 @@ pub fn default_vdpaconfig_num_queues() -> usize {
     1
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for VdpaConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.path, "rw")?;
@@ -739,6 +761,7 @@ pub struct VsockConfig {
     pub socket: PathBuf,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for VsockConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         if let Some(parent) = self.socket.parent() {
@@ -965,6 +988,7 @@ impl PayloadConfig {
     }
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for PayloadConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         // Payload only needs read access
@@ -994,6 +1018,7 @@ pub struct TpmConfig {
     pub socket: PathBuf,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for TpmConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.socket, "rw")?;
@@ -1007,6 +1032,7 @@ pub struct LandlockConfig {
     pub access: String,
 }
 
+#[cfg(feature = "landlock")]
 impl ApplyLandlock for LandlockConfig {
     fn apply_landlock(&self, landlock: &mut Landlock) -> LandlockResult<()> {
         landlock.add_rule_with_access(&self.path, self.access.clone().as_str())?;
@@ -1075,6 +1101,7 @@ pub struct VmConfig {
 }
 
 impl VmConfig {
+    #[cfg(feature = "landlock")]
     pub(crate) fn apply_landlock(&self) -> LandlockResult<()> {
         let mut landlock = Landlock::new()?;
 

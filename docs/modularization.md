@@ -88,6 +88,16 @@ default to preserve the standard build, and is forwarded from `cloud-hypervisor`
 to `vmm` and `devices`. Builds without `tpm` do not compile the `devices::tpm`
 module or the `tpm` crate.
 
+Landlock support is now optional through the `landlock` feature. The feature is
+enabled by default and forwarded from `cloud-hypervisor` to `vmm`. Builds
+without `landlock` hide the `--landlock` and `--landlock-rules` CLI options and
+do not compile the Landlock crate or rule application paths.
+
+The HTTP API server is now optional through the `http_api` feature. The feature
+is enabled by default and forwarded from `cloud-hypervisor` to `vmm`. Builds
+without `http_api` hide `--api-socket`, do not compile `micro_http`, and omit
+HTTP API thread startup/shutdown.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -113,10 +123,8 @@ Other VMM components can be made optional:
 
 - VFIO
 - VFIO-user
-- Landlock
 - Seccomp
 - D-Bus API
-- HTTP API
 - Migration
 - Snapshot and restore
 - NUMA

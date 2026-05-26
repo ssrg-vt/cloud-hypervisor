@@ -31,6 +31,7 @@
 
 #[cfg(feature = "dbus_api")]
 pub mod dbus;
+#[cfg(feature = "http_api")]
 pub mod http;
 
 use std::io;
@@ -40,7 +41,17 @@ use std::sync::mpsc::{RecvError, SendError, Sender, channel};
 use std::time::Duration;
 
 use log::info;
-use micro_http::Body;
+#[cfg(feature = "http_api")]
+pub use micro_http::Body;
+#[cfg(not(feature = "http_api"))]
+#[allow(dead_code)]
+pub struct Body(Vec<u8>);
+#[cfg(not(feature = "http_api"))]
+impl Body {
+    pub fn new(body: Vec<u8>) -> Self {
+        Self(body)
+    }
+}
 use option_parser::{OptionParser, OptionParserError, Toggle};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -49,6 +60,7 @@ use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(feature = "dbus_api")]
 pub use self::dbus::start_dbus_thread;
+#[cfg(feature = "http_api")]
 pub use self::http::{start_http_fd_thread, start_http_path_thread};
 use crate::Error as VmmError;
 use crate::config::RestoreConfig;
