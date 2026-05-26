@@ -159,6 +159,22 @@ methods return an explicit feature-disabled error. The VMM snapshot/restore API
 actions, request-handler methods, restore configuration entry points, and VM
 restore helper path are also omitted when the feature is disabled.
 
+Architecture and platform support is controlled by explicit feature gates:
+
+- `kvm`
+- `mshv`
+- `tdx`
+- `sev_snp`
+- `igvm`
+
+KVM remains enabled in the default build. MSHV is optional and only compiled
+when the `mshv` feature is selected. TDX is KVM-backed, so enabling `tdx` also
+enables `kvm` through the feature graph. SEV-SNP and IGVM are split from the
+hypervisor backend choice so builds can combine them with the backend they need,
+for example `kvm,sev_snp` or `mshv,sev_snp`. IGVM parsing/loading is optional
+through `igvm`; SEV-SNP enables the IGVM crates it needs for SNP policy and VMSA
+types without forcing MSHV.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -179,14 +195,6 @@ disabled block image formats are not advertised in `image_type=<...>` syntax.
 Minimal builds currently compile but can produce warning noise from unused
 imports, variables, constants, and helper functions when device features are
 disabled. These warnings should be cleaned up.
-
-Architecture and platform support can be split more deeply:
-
-- KVM
-- MSHV
-- TDX
-- SEV-SNP
-- IGVM
 
 Dependency-level shrinking remains a separate pass. Even a block/net-only build
 still includes broad VMM infrastructure because many higher-level modules are not

@@ -936,15 +936,33 @@ pub fn load_igvm(
             gpas.len()
         );
 
-        let id_block_enabled = if hypervisor_type == HypervisorType::Mshv {
-            1
-        } else {
-            u8::from(loaded_info.has_snp_id_block)
+        let id_block_enabled = {
+            #[cfg(feature = "mshv")]
+            {
+                if hypervisor_type == HypervisorType::Mshv {
+                    1
+                } else {
+                    u8::from(loaded_info.has_snp_id_block)
+                }
+            }
+            #[cfg(not(feature = "mshv"))]
+            {
+                u8::from(loaded_info.has_snp_id_block)
+            }
         };
-        let auth_key_enabled = if hypervisor_type == HypervisorType::Mshv {
-            0
-        } else {
-            loaded_info.snp_id_block.author_key_enabled
+        let auth_key_enabled = {
+            #[cfg(feature = "mshv")]
+            {
+                if hypervisor_type == HypervisorType::Mshv {
+                    0
+                } else {
+                    loaded_info.snp_id_block.author_key_enabled
+                }
+            }
+            #[cfg(not(feature = "mshv"))]
+            {
+                loaded_info.snp_id_block.author_key_enabled
+            }
         };
 
         now = Instant::now();

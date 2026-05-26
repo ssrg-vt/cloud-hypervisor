@@ -27,7 +27,7 @@ dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
 http_api = ["dep:micro_http"]
-igvm = ["dep:igvm", "hex", "igvm_defs", "mshv-bindings", "range_map_vec"]
+igvm = ["dep:igvm", "hex", "igvm_defs", "range_map_vec"]
 io_uring = ["block/io_uring"]
 ivshmem = ["devices/ivshmem"]
 kvm = [
@@ -39,6 +39,7 @@ kvm = [
 ]
 landlock = ["dep:landlock"]
 mshv = [
+  "dep:mshv-bindings",
   "hypervisor/mshv",
   "pci/mshv",
   "virtio-devices/mshv",
@@ -51,11 +52,12 @@ seccomp = ["dep:seccompiler", "virtio-devices/seccomp"]
 sev_snp = [
   "arch/sev_snp",
   "hypervisor/sev_snp",
+  "dep:igvm",
   "igvm_defs",
   "virtio-devices/sev_snp",
 ]
 snapshot-restore = []
-tdx = ["arch/tdx", "hypervisor/tdx"]
+tdx = ["kvm", "arch/tdx", "hypervisor/tdx"]
 tpm = ["devices/tpm"]
 tracing = ["tracer/tracing"]
 vfio = [
