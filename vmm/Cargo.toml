@@ -9,6 +9,7 @@ version = "0.1.0"
 dbus_api = ["blocking", "futures", "zbus"]
 default = [
   "block-default-formats",
+  "console-devices",
   "http_api",
   "landlock",
   "numa",
@@ -103,6 +104,7 @@ block-qcow2 = ["block/qcow2"]
 block-raw = ["block/raw"]
 block-vhd = ["block/vhd"]
 block-vhdx = ["block/vhdx"]
+console-devices = ["dep:serial_buffer", "devices/debug-console"]
 
 [dependencies]
 acpi_tables = { workspace = true }
@@ -143,7 +145,7 @@ rate_limiter = { path = "../rate_limiter" }
 seccompiler = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
-serial_buffer = { path = "../serial_buffer" }
+serial_buffer = { path = "../serial_buffer", optional = true }
 sha2 = { workspace = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }

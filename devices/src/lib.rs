@@ -11,6 +11,7 @@ pub mod acpi;
 #[cfg(target_arch = "riscv64")]
 pub mod aia;
 #[cfg(target_arch = "x86_64")]
+#[cfg(feature = "debug-console")]
 pub mod debug_console;
 #[cfg(target_arch = "aarch64")]
 pub mod gic;

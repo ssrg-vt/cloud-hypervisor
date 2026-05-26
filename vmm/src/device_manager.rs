@@ -37,9 +37,9 @@ use block::error::BlockError;
 use block::factory::{DiskOpenOptions, open_disk};
 #[cfg(target_arch = "riscv64")]
 use devices::aia;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
 use devices::debug_console;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
 use devices::debug_console::DebugConsole;
 #[cfg(target_arch = "aarch64")]
 use devices::gic;
@@ -48,9 +48,12 @@ use devices::interrupt_controller::InterruptController;
 use devices::ioapic;
 #[cfg(feature = "ivshmem")]
 use devices::ivshmem::{IvshmemError, IvshmemOps};
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "console-devices"))]
 use devices::legacy::Pl011;
-#[cfg(any(target_arch = "x86_64", target_arch = "riscv64"))]
+#[cfg(all(
+    any(target_arch = "x86_64", target_arch = "riscv64"),
+    feature = "console-devices"
+))]
 use devices::legacy::Serial;
 #[cfg(all(feature = "fw_cfg", target_arch = "x86_64"))]
 use devices::legacy::fw_cfg::FW_CFG_ACPI_ID;
@@ -125,6 +128,7 @@ use crate::interrupt::{LegacyUserspaceInterruptManager, MsiInterruptManager};
 use crate::memory_manager::{Error as MemoryManagerError, MEMORY_MANAGER_ACPI_SIZE, MemoryManager};
 use crate::pci_segment::PciSegment;
 use crate::seccomp::SeccompAction;
+#[cfg(feature = "console-devices")]
 use crate::serial_manager::{Error as SerialManagerError, SerialManager};
 #[cfg(feature = "ivshmem")]
 use crate::vm_config::IvshmemConfig;
@@ -144,8 +148,9 @@ const MMIO_LEN: u64 = 0x1000;
 // Singleton devices / devices the user cannot name
 #[cfg(target_arch = "x86_64")]
 const IOAPIC_DEVICE_NAME: &str = "__ioapic";
+#[cfg(feature = "console-devices")]
 const SERIAL_DEVICE_NAME: &str = "__serial";
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
 const DEBUGCON_DEVICE_NAME: &str = "__debug_console";
 #[cfg(target_arch = "aarch64")]
 const GPIO_DEVICE_NAME: &str = "__gpio";
@@ -296,10 +301,12 @@ pub enum DeviceManagerError {
     CreateVirtioWatchdog(#[source] io::Error),
 
     /// Cannot create serial manager
+    #[cfg(feature = "console-devices")]
     #[error("Cannot create serial manager")]
     CreateSerialManager(#[source] SerialManagerError),
 
     /// Cannot spawn the serial manager thread
+    #[cfg(feature = "console-devices")]
     #[error("Cannot spawn serial manager thread")]
     SpawnSerialManager(#[source] SerialManagerError),
 
@@ -1074,6 +1081,7 @@ pub struct DeviceManager {
     console: Arc<Console>,
 
     // Serial Manager
+    #[cfg(feature = "console-devices")]
     serial_manager: Option<Arc<SerialManager>>,
 
     // pty foreground status,
@@ -1507,6 +1515,7 @@ impl DeviceManager {
                 .map_err(DeviceManagerError::EventFd)?,
             acpi_address,
             selected_segment: 0,
+            #[cfg(feature = "console-devices")]
             serial_manager: None,
             console_resize_pipe: None,
             original_termios_opt: Arc::new(Mutex::new(None)),
@@ -2303,7 +2312,7 @@ impl DeviceManager {
         Ok(())
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
     fn add_debug_console_device(
         &mut self,
         debug_console_writer: Box<dyn io::Write + Send>,
@@ -2349,7 +2358,7 @@ impl DeviceManager {
         Ok(debug_console)
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
     fn add_serial_device(
         &mut self,
         interrupt_manager: &dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>,
@@ -2400,7 +2409,7 @@ impl DeviceManager {
         Ok(serial)
     }
 
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", feature = "console-devices"))]
     fn add_serial_device(
         &mut self,
         interrupt_manager: &dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>,
@@ -2464,7 +2473,7 @@ impl DeviceManager {
         Ok(serial)
     }
 
-    #[cfg(target_arch = "riscv64")]
+    #[cfg(all(target_arch = "riscv64", feature = "console-devices"))]
     fn add_serial_device(
         &mut self,
         interrupt_manager: &dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>,
@@ -2623,6 +2632,7 @@ impl DeviceManager {
     /// - debug-console
     /// - serial-console
     /// - virtio-console
+    #[cfg(feature = "console-devices")]
     fn add_console_devices(
         &mut self,
         interrupt_manager: &dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>,
@@ -2709,6 +2719,17 @@ impl DeviceManager {
         {
             Ok(Arc::new(Console::default()))
         }
+    }
+
+    #[cfg(not(feature = "console-devices"))]
+    fn add_console_devices(
+        &mut self,
+        _interrupt_manager: &dyn InterruptManager<GroupConfig = LegacyIrqGroupConfig>,
+        _console_info: Option<ConsoleInfo>,
+        _console_resize_pipe: Option<Arc<File>>,
+        _snapshot: Option<&Snapshot>,
+    ) -> DeviceManagerResult<Arc<Console>> {
+        Ok(Arc::new(Console::default()))
     }
 
     #[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]

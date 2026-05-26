@@ -45,6 +45,7 @@ arch = { path = "../arch" }
 
 [features]
 default = []
+debug-console = []
 fw_cfg = ["arch/fw_cfg", "bitfield-struct", "linux-loader", "zerocopy"]
 ivshmem = []
 kvm = ["arch/kvm"]

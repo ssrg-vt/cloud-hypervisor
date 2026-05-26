@@ -22,7 +22,7 @@ default = [
 ]
 balloon = []
 block = ["dep:block"]
-console = []
+console = ["dep:serial_buffer"]
 iommu = []
 kvm = ["pci/kvm"]
 mem = []
@@ -55,7 +55,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_with = { workspace = true, default-features = false, features = [
   "macros",
 ] }
-serial_buffer = { path = "../serial_buffer" }
+serial_buffer = { path = "../serial_buffer", optional = true }
 thiserror = { workspace = true }
 vhost = { workspace = true, optional = true, features = [
   "vhost-kern",

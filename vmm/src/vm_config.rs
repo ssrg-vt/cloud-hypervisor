@@ -664,12 +664,15 @@ pub struct DebugConsoleConfig {
 }
 
 #[cfg(target_arch = "x86_64")]
+const DEFAULT_DEBUGCON_PORT: u16 = 0xe9;
+
+#[cfg(target_arch = "x86_64")]
 impl Default for DebugConsoleConfig {
     fn default() -> Self {
         Self {
             file: None,
             mode: ConsoleOutputMode::Off,
-            iobase: Some(devices::debug_console::DEFAULT_PORT as u16),
+            iobase: Some(DEFAULT_DEBUGCON_PORT),
         }
     }
 }

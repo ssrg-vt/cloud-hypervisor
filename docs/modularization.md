@@ -130,6 +130,12 @@ to `vmm`, and `vmm` forwards the device-specific pieces to `devices` where
 needed. Builds without these features hide their CLI options and avoid compiling
 their device modules.
 
+Serial, console, and debug-console support is now optional through the
+`console-devices` feature. The feature is enabled by default and forwarded from
+`cloud-hypervisor` to `vmm`. Builds without `console-devices` hide `--serial`,
+`--console`, and `--debug-console`, skip serial/debug-console device creation,
+and do not compile the `serial_buffer` crate or `devices::debug_console` module.
+
 ## Further Modularization Candidates
 
 The CLI surface can be feature-gated so options for disabled devices are hidden,
@@ -156,7 +162,6 @@ Other VMM components can be made optional:
 - Migration
 - Snapshot and restore
 - ACPI hotplug
-- Serial, console, and debug-console support
 
 Architecture and platform support can be split more deeply:
 

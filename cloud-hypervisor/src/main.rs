@@ -47,10 +47,12 @@ use vmm::vm_config::TpmConfig;
 #[cfg(feature = "vfio-user")]
 use vmm::vm_config::UserDeviceConfig;
 use vmm::vm_config::{
-    BalloonConfig, ConsoleConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig,
-    PciSegmentConfig, PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig, SerialConfig,
-    VdpaConfig, VmConfig, VsockConfig,
+    BalloonConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PciSegmentConfig,
+    PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig, VdpaConfig, VmConfig,
+    VsockConfig,
 };
+#[cfg(feature = "console-devices")]
+use vmm::vm_config::{ConsoleConfig, SerialConfig};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
 
@@ -183,6 +185,7 @@ fn get_cli_options_sorted(
             .help("Kernel command line")
             .num_args(1)
             .group("vm-config"),
+        #[cfg(feature = "console-devices")]
         Arg::new("console")
             .long("console")
             .help(ConsoleConfig::SYNTAX)
@@ -219,7 +222,7 @@ fn get_cli_options_sorted(
             .help("Use the system bus instead of a session bus")
             .num_args(0)
             .group("vmm-config"),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
         Arg::new("debug-console")
             .long("debug-console")
             .help("Debug console: off|pty|tty|file=<path>,iobase=<port in hex>")
@@ -433,6 +436,7 @@ fn get_cli_options_sorted(
             .num_args(1)
             .value_parser(["true", "false", "log"])
             .default_value("true"),
+        #[cfg(feature = "console-devices")]
         Arg::new("serial")
             .long("serial")
             .help(SerialConfig::SYNTAX)

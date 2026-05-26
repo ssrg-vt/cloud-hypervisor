@@ -513,7 +513,10 @@ impl<'a> VmParams<'a> {
             .get_many::<String>("memory-zone")
             .map(|x| x.map(|y| y as &str).collect());
         let rng = args.get_one::<String>("rng").unwrap();
+        #[cfg(feature = "console-devices")]
         let serial = args.get_one::<String>("serial").unwrap();
+        #[cfg(not(feature = "console-devices"))]
+        let serial = "null";
         let firmware = args.get_one::<String>("firmware").map(|x| x as &str);
         let kernel = args.get_one::<String>("kernel").map(|x| x as &str);
         let initramfs = args.get_one::<String>("initramfs").map(|x| x as &str);
@@ -527,9 +530,14 @@ impl<'a> VmParams<'a> {
         let net: Option<Vec<&str>> = args
             .get_many::<String>("net")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(feature = "console-devices")]
         let console = args.get_one::<String>("console").unwrap();
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(not(feature = "console-devices"))]
+        let console = "off";
+        #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
         let debug_console = args.get_one::<String>("debug-console").unwrap().as_str();
+        #[cfg(all(target_arch = "x86_64", not(feature = "console-devices")))]
+        let debug_console = "off,iobase=0xe9";
         let balloon = args.get_one::<String>("balloon").map(|x| x as &str);
         let fs: Option<Vec<&str>> = args
             .get_many::<String>("fs")

@@ -47,6 +47,7 @@ wait-timeout = { workspace = true }
 dbus_api = ["vmm/dbus_api", "zbus"]
 default = [
   "block-default-formats",
+  "console-devices",
   "http_api",
   "io_uring",
   "kvm",
@@ -63,6 +64,7 @@ block-qcow2 = ["vmm/block-qcow2"]
 block-raw = ["vmm/block-raw"]
 block-vhd = ["vmm/block-vhd"]
 block-vhdx = ["vmm/block-vhdx"]
+console-devices = ["vmm/console-devices"]
 dhat-heap = ["dhat", "vmm/dhat-heap"]       # For heap profiling
 fw_cfg = ["vmm/fw_cfg"]
 guest_debug = ["vmm/guest_debug"]

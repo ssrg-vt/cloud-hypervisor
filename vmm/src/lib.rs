@@ -95,6 +95,7 @@ mod pci_segment;
 pub mod seccomp;
 #[cfg(feature = "seccomp")]
 pub mod seccomp_filters;
+#[cfg(feature = "console-devices")]
 mod serial_manager;
 #[cfg(all(
     feature = "kvm",
@@ -407,6 +408,8 @@ pub fn feature_list() -> Vec<String> {
         "vfio-user".to_string(),
         #[cfg(feature = "ivshmem")]
         "ivshmem".to_string(),
+        #[cfg(feature = "console-devices")]
+        "console-devices".to_string(),
         #[cfg(feature = "virtio-balloon")]
         "virtio-balloon".to_string(),
         #[cfg(feature = "virtio-block")]
