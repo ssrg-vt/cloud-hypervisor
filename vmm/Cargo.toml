@@ -54,6 +54,7 @@ seccomp = ["dep:seccompiler", "virtio-devices?/seccomp"]
 sev_snp = [
   "arch/sev_snp",
   "hypervisor/sev_snp",
+  "dep:sha2",
   "dep:igvm",
   "igvm_defs",
   "virtio-devices/sev_snp",
@@ -163,7 +164,7 @@ seccompiler = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 serial_buffer = { path = "../serial_buffer", optional = true }
-sha2 = { workspace = true }
+sha2 = { workspace = true, optional = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
 tracer = { path = "../tracer", optional = true }

@@ -12,10 +12,10 @@ version = "52.0.0"
 
 [dependencies]
 anyhow = { workspace = true }
-api_client = { path = "../api_client" }
+api_client = { path = "../api_client", optional = true }
 clap = { workspace = true, features = ["string"] }
 dhat = { workspace = true, optional = true }
-env_logger = { workspace = true }
+env_logger = { workspace = true, optional = true }
 epoll = { workspace = true }
 event_monitor = { path = "../event_monitor", optional = true }
 hypervisor = { path = "../hypervisor" }
@@ -23,7 +23,7 @@ jiff = { workspace = true }
 libc = { workspace = true }
 log = { workspace = true, features = ["std"] }
 option_parser = { path = "../option_parser" }
-serde_json = { workspace = true }
+serde_json = { workspace = true, optional = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
 tpm = { path = "../tpm", optional = true }
@@ -32,6 +32,15 @@ vm-memory = { workspace = true }
 vmm = { path = "../vmm", default-features = false }
 vmm-sys-util = { workspace = true }
 zbus = { version = "5.15.0", optional = true }
+
+[[bin]]
+name = "cloud-hypervisor"
+path = "src/main.rs"
+
+[[bin]]
+name = "ch-remote"
+path = "src/bin/ch-remote.rs"
+required-features = ["remote"]
 
 [dev-dependencies]
 block = { path = "../block" }
@@ -57,6 +66,7 @@ default = [
   "landlock",
   "migration",
   "numa",
+  "remote",
   "seccomp",
   "snapshot-restore",
   "tpm",
@@ -84,6 +94,7 @@ mshv = ["vmm/mshv"]
 migration = ["vmm/migration"]
 numa = ["vmm/numa"]
 pvmemcontrol = ["vmm/pvmemcontrol"]
+remote = ["dep:api_client", "dep:env_logger", "dep:serde_json"]
 seccomp = ["vmm/seccomp"]
 sev_snp = ["igvm", "vmm/sev_snp"]
 snapshot-restore = ["vmm/snapshot-restore"]

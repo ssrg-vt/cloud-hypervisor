@@ -211,6 +211,14 @@ Event monitoring and tracing are optional dependency groups. A `kvm`-only build
 no longer pulls `event_monitor`, `flume`, or `tracer`; those return through the
 `event-monitor`, `dbus_api`, or `tracing` features as needed.
 
+The remote CLI is optional behind the `remote` feature. Minimal VMM builds no
+longer pull `api_client`, `env_logger`, or the top-level `serde_json`
+dependency used by `ch-remote`. The `ch-remote` binary declares
+`required-features = ["remote"]`.
+
+SEV measured boot hashing dependencies are tied to `sev_snp`. A `kvm`-only
+build no longer pulls `sha2`.
+
 Dependency-level shrinking remains useful for the non-virtio VMM core. Even a
 `kvm`-only build still includes broad VMM infrastructure such as PCI, ACPI
 table generation, CLI parsing, and configuration machinery because those areas
