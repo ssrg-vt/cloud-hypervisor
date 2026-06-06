@@ -70,9 +70,9 @@ use tracer::trace_scoped;
 use vm_device::BusDevice;
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use vm_memory::ByteValued;
+use vm_memory::{Address, GuestAddress, GuestMemoryAtomic};
 #[cfg(feature = "guest_debug")]
 use vm_memory::{Bytes, GuestAddressSpace};
-use vm_memory::{GuestAddress, GuestMemoryAtomic};
 use vm_migration::{
     Migratable, MigratableError, Pausable, Snapshot, SnapshotData, Snapshottable, Transportable,
     snapshot_from_id,
@@ -132,6 +132,10 @@ pub enum Error {
 
     #[error("Error configuring vCPU")]
     VcpuConfiguration(#[source] arch::Error),
+
+    #[cfg(target_arch = "x86_64")]
+    #[error("Error configuring Multiboot vCPU")]
+    MultibootVcpuConfiguration(#[source] crate::multiboot::Error),
 
     #[error("Still pending removed vCPU")]
     VcpuPendingRemovedVcpu,
@@ -595,6 +599,21 @@ impl Vcpu {
         }
 
         Ok(())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub fn configure_multiboot(
+        &mut self,
+        entry_addr: GuestAddress,
+        mbi_start: u64,
+        guest_memory: &GuestMemoryMmap,
+    ) -> Result<()> {
+        crate::multiboot::Multiboot {
+            entry_addr: entry_addr.raw_value(),
+            mbi_start,
+        }
+        .configure_vcpu(self.vcpu.as_ref(), guest_memory)
+        .map_err(Error::MultibootVcpuConfiguration)
     }
 
     /// Gets the MPIDR register value.

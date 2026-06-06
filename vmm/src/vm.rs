@@ -105,6 +105,8 @@ use crate::migration::get_vm_snapshot;
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::migration::url_to_file;
 use crate::migration::{SNAPSHOT_CONFIG_FILE, SNAPSHOT_STATE_FILE, url_to_path};
+#[cfg(target_arch = "x86_64")]
+use crate::multiboot::{Error as MultibootError, Multiboot};
 #[cfg(all(
     feature = "kvm",
     feature = "sev_snp",
@@ -134,6 +136,10 @@ pub enum Error {
 
     #[error("Cannot load the kernel into memory")]
     KernelLoad(#[source] linux_loader::loader::Error),
+
+    #[cfg(target_arch = "x86_64")]
+    #[error("Cannot load the Multiboot kernel into memory")]
+    MultibootKernelLoad(#[source] MultibootError),
 
     #[cfg(target_arch = "aarch64")]
     #[error("Cannot load the UEFI binary in memory")]
@@ -405,6 +411,30 @@ pub enum VmState {
     BreakPoint,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum BootProtocol {
+    Linux,
+    #[cfg(target_arch = "x86_64")]
+    Multiboot {
+        mbi_start: u64,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PayloadEntryPoint {
+    entry_point: EntryPoint,
+    protocol: BootProtocol,
+}
+
+impl PayloadEntryPoint {
+    fn linux(entry_point: EntryPoint) -> Self {
+        Self {
+            entry_point,
+            protocol: BootProtocol::Linux,
+        }
+    }
+}
+
 impl VmState {
     fn valid_transition(self, new_state: VmState) -> Result<()> {
         match self {
@@ -541,7 +571,7 @@ pub struct Vm {
     #[cfg(not(target_arch = "riscv64"))]
     hypervisor: Arc<dyn hypervisor::Hypervisor>,
     stop_on_boot: bool,
-    load_payload_handle: Option<thread::JoinHandle<Result<EntryPoint>>>,
+    load_payload_handle: Option<thread::JoinHandle<Result<PayloadEntryPoint>>>,
 }
 
 impl Vm {
@@ -894,7 +924,7 @@ impl Vm {
         original_termios: &Arc<Mutex<Option<termios>>>,
         snapshot: Option<&Snapshot>,
         #[cfg(feature = "igvm")] igvm_file: Option<IgvmFile>,
-    ) -> Result<Option<thread::JoinHandle<Result<EntryPoint>>>> {
+    ) -> Result<Option<thread::JoinHandle<Result<PayloadEntryPoint>>>> {
         #[cfg(feature = "mshv")]
         let is_mshv = matches!(
             hypervisor.hypervisor_type(),
@@ -1008,7 +1038,7 @@ impl Vm {
         original_termios: &Arc<Mutex<Option<termios>>>,
         snapshot: Option<&Snapshot>,
         #[cfg(feature = "igvm")] igvm_file: Option<IgvmFile>,
-    ) -> Result<Option<thread::JoinHandle<Result<EntryPoint>>>> {
+    ) -> Result<Option<thread::JoinHandle<Result<PayloadEntryPoint>>>> {
         // Create boot vCPUs before SEV-SNP initialization
         cpu_manager
             .lock()
@@ -1512,7 +1542,7 @@ impl Vm {
     fn load_firmware(
         mut firmware: &File,
         memory_manager: Arc<Mutex<MemoryManager>>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         let mut memory_manager = memory_manager.lock().unwrap();
         memory_manager
             .add_uefi_flash()
@@ -1521,9 +1551,9 @@ impl Vm {
         let mem = uefi_flash.memory();
         arch::uefi::load_uefi(mem.deref(), arch::layout::UEFI_START, &mut firmware)
             .map_err(Error::UefiLoad)?;
-        Ok(EntryPoint {
+        Ok(PayloadEntryPoint::linux(EntryPoint {
             entry_addr: arch::layout::UEFI_START,
-        })
+        }))
     }
 
     #[allow(clippy::needless_pass_by_value)]
@@ -1531,7 +1561,7 @@ impl Vm {
     fn load_kernel(
         mut kernel: File,
         memory_manager: Arc<Mutex<MemoryManager>>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         let guest_memory = memory_manager.lock().as_ref().unwrap().guest_memory();
         let mem = guest_memory.memory();
         let alignment = 0x20_0000;
@@ -1549,8 +1579,9 @@ impl Vm {
                 // If failed, retry to load it as UEFI binary.
                 // As the UEFI binary is formatless, it must be the last option to try.
                 Err(linux_loader::loader::Error::Pe(InvalidImageMagicNumber)) => {
-                    Self::load_firmware(&kernel, memory_manager)?;
-                    arch::layout::UEFI_START
+                    Self::load_firmware(&kernel, memory_manager)?
+                        .entry_point
+                        .entry_addr
                 }
                 Err(e) => {
                     return Err(Error::KernelLoad(e));
@@ -1558,7 +1589,7 @@ impl Vm {
             }
         };
 
-        Ok(EntryPoint { entry_addr })
+        Ok(PayloadEntryPoint::linux(EntryPoint { entry_addr }))
     }
 
     #[cfg(all(feature = "kvm", feature = "sev_snp"))]
@@ -1585,7 +1616,7 @@ impl Vm {
         ))]
         measured_boot: Option<MeasuredBootInfo>,
         #[cfg(feature = "sev_snp")] host_data: &Option<String>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         // Only reserve bootloader/VMSA regions for KVM + SEV-SNP; other hypervisors
         // (e.g. MSHV) handle this through their own import path.
         #[cfg(all(feature = "kvm", feature = "sev_snp"))]
@@ -1623,7 +1654,7 @@ impl Vm {
                let entry_point = EntryPoint { entry_addr: vm_memory::GuestAddress(res.vmsa.rip), setup_header: None };
             }
         };
-        Ok(entry_point)
+        Ok(PayloadEntryPoint::linux(entry_point))
     }
 
     /// Loads the kernel or a firmware file.
@@ -1635,13 +1666,44 @@ impl Vm {
         mut kernel: File,
         cmdline: Option<Cmdline>,
         memory_manager: Arc<Mutex<MemoryManager>>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         info!("Loading kernel");
 
         let mem = {
             let guest_memory = memory_manager.lock().as_ref().unwrap().guest_memory();
             guest_memory.memory()
         };
+
+        let kernel_cmdline = cmdline
+            .as_ref()
+            .map(Cmdline::as_cstring)
+            .transpose()
+            .map_err(Error::CmdLineCreate)?;
+        let kernel_cmdline = kernel_cmdline
+            .as_ref()
+            .and_then(|cmdline| cmdline.to_str().ok())
+            .unwrap_or("");
+        match Multiboot::load(mem.deref(), kernel_cmdline, &mut kernel) {
+            Ok(multiboot) => {
+                info!(
+                    "Multiboot kernel loaded: entry_addr = 0x{:x}",
+                    multiboot.entry_addr
+                );
+                return Ok(PayloadEntryPoint {
+                    entry_point: EntryPoint {
+                        entry_addr: GuestAddress(multiboot.entry_addr),
+                        setup_header: None,
+                    },
+                    protocol: BootProtocol::Multiboot {
+                        mbi_start: multiboot.mbi_start,
+                    },
+                });
+            }
+            Err(MultibootError::NotMultiboot) => {
+                kernel.rewind().map_err(Error::FirmwareFile)?;
+            }
+            Err(e) => return Err(Error::MultibootKernelLoad(e)),
+        }
 
         // Try ELF binary with PVH boot.
         let entry_addr = linux_loader::loader::elf::Elf::load(
@@ -1669,20 +1731,20 @@ impl Vm {
         if let PvhEntryPresent(entry_addr) = entry_addr.pvh_boot_cap {
             // Use the PVH kernel entry point to boot the guest
             info!("PVH kernel loaded: entry_addr = 0x{:x}", entry_addr.0);
-            Ok(EntryPoint {
+            Ok(PayloadEntryPoint::linux(EntryPoint {
                 entry_addr,
                 setup_header: None,
-            })
+            }))
         } else if entry_addr.setup_header.is_some() {
             // Use the bzImage 32bit entry point to boot the guest
             info!(
                 "bzImage kernel loaded: entry_addr = 0x{:x}",
                 entry_addr.kernel_load.0
             );
-            Ok(EntryPoint {
+            Ok(PayloadEntryPoint::linux(EntryPoint {
                 entry_addr: entry_addr.kernel_load,
                 setup_header: entry_addr.setup_header,
-            })
+            }))
         } else {
             Err(Error::KernelMissingPvhHeader)
         }
@@ -1694,7 +1756,7 @@ impl Vm {
         memory_manager: Arc<Mutex<MemoryManager>>,
         #[cfg(feature = "igvm")] cpu_manager: Arc<Mutex<cpu::CpuManager>>,
         #[cfg(feature = "igvm")] igvm_file: Option<IgvmFile>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         trace_scoped!("load_payload");
         #[cfg(feature = "igvm")]
         {
@@ -1782,7 +1844,7 @@ impl Vm {
     fn load_payload(
         payload: &PayloadConfig,
         memory_manager: Arc<Mutex<MemoryManager>>,
-    ) -> Result<EntryPoint> {
+    ) -> Result<PayloadEntryPoint> {
         match (&payload.firmware, &payload.kernel) {
             (Some(firmware), None) => {
                 let firmware = File::open(firmware).map_err(Error::FirmwareFile)?;
@@ -1803,7 +1865,7 @@ impl Vm {
         config: &Arc<Mutex<VmConfig>>,
         #[cfg(feature = "igvm")] cpu_manager: &Arc<Mutex<cpu::CpuManager>>,
         #[cfg(feature = "igvm")] igvm_file: Option<IgvmFile>,
-    ) -> Result<Option<thread::JoinHandle<Result<EntryPoint>>>> {
+    ) -> Result<Option<thread::JoinHandle<Result<PayloadEntryPoint>>>> {
         // Kernel with TDX is loaded in a different manner
         #[cfg(feature = "tdx")]
         if config.lock().unwrap().is_tdx_enabled() {
@@ -2788,7 +2850,7 @@ impl Vm {
         Some(rsdp_addr)
     }
 
-    fn entry_point(&mut self) -> Result<Option<EntryPoint>> {
+    fn entry_point(&mut self) -> Result<Option<PayloadEntryPoint>> {
         trace_scoped!("entry_point");
 
         self.load_payload_handle
@@ -2917,13 +2979,23 @@ impl Vm {
         let vcpus = self.cpu_manager.lock().unwrap().vcpus();
         for vcpu in vcpus {
             let guest_memory = &self.memory_manager.lock().as_ref().unwrap().guest_memory();
-            let boot_setup = entry_point.map(|e| (e, guest_memory));
+            let boot_setup = entry_point.map(|e| (e.entry_point, guest_memory));
             let mut vcpu = vcpu.lock().unwrap();
             self.cpu_manager
                 .lock()
                 .unwrap()
                 .configure_vcpu(&mut vcpu, boot_setup)
                 .map_err(Error::CpuManager)?;
+
+            #[cfg(target_arch = "x86_64")]
+            if let Some(PayloadEntryPoint {
+                entry_point,
+                protocol: BootProtocol::Multiboot { mbi_start },
+            }) = entry_point
+            {
+                vcpu.configure_multiboot(entry_point.entry_addr, mbi_start, &guest_memory.memory())
+                    .map_err(Error::CpuManager)?;
+            }
 
             #[cfg(target_arch = "aarch64")]
             vcpu.set_gic_redistributor_addr(redist_addr[2], redist_addr[3])
@@ -2965,7 +3037,8 @@ impl Vm {
         // Skip for SEV-SNP guests where system configuration is provided via IGVM.
         if rsdp_addr.is_some() {
             entry_point
-                .map(|entry_point| self.configure_system(rsdp_addr, entry_point))
+                .filter(|entry_point| matches!(entry_point.protocol, BootProtocol::Linux))
+                .map(|entry_point| self.configure_system(rsdp_addr, entry_point.entry_point))
                 .transpose()?;
         }
 

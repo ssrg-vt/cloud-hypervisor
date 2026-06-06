@@ -88,6 +88,7 @@ pub mod landlock;
 pub mod memory_manager;
 pub mod migration;
 pub mod migration_transport;
+mod multiboot;
 mod pci_segment;
 pub mod seccomp_filters;
 mod serial_manager;
