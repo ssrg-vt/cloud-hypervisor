@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use pci::PciBdf;
 use serde::{Deserialize, Serialize};
 use vm_device::Resource;
-use vm_migration::Migratable;
+use vm_lifecycle::Migratable;
 
 use crate::device_manager::PciDeviceHandle;
 

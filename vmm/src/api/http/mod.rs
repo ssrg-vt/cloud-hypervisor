@@ -18,7 +18,6 @@ use log::{error, info};
 use micro_http::{
     Body, HttpServer, MediaType, Method, Request, Response, ServerError, StatusCode, Version,
 };
-use seccompiler::{SeccompAction, apply_filter};
 use serde_json::Error as SerdeError;
 use thiserror::Error;
 use vmm_sys_util::eventfd::EventFd;
@@ -29,11 +28,15 @@ use crate::api::VmCoredump;
 use crate::api::{
     AddDisk, ApiError, ApiRequest, VmAddDevice, VmAddFs, VmAddGenericVhostUser, VmAddNet,
     VmAddPmem, VmAddUserDevice, VmAddVdpa, VmAddVsock, VmBoot, VmCounters, VmDelete, VmNmi,
-    VmPause, VmPowerButton, VmReboot, VmReceiveMigration, VmRemoveDevice, VmResize, VmResizeDisk,
-    VmResizeZone, VmRestore, VmResume, VmSendMigration, VmShutdown, VmSnapshot,
+    VmPause, VmPowerButton, VmReboot, VmRemoveDevice, VmResize, VmResizeDisk, VmResizeZone,
+    VmResume, VmShutdown,
 };
+#[cfg(feature = "migration")]
+use crate::api::{VmReceiveMigration, VmSendMigration};
+#[cfg(feature = "snapshot-restore")]
+use crate::api::{VmRestore, VmSnapshot};
 use crate::landlock::Landlock;
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::{Error as VmmError, Result};
 
 pub mod http_endpoint;
@@ -244,6 +247,7 @@ pub static HTTP_ROUTES: LazyLock<HttpRoutes> = LazyLock::new(|| {
         endpoint!("/vm.reboot"),
         Box::new(VmActionHandler::new(&VmReboot)),
     );
+    #[cfg(feature = "migration")]
     r.routes.insert(
         endpoint!("/vm.receive-migration"),
         Box::new(VmActionHandler::new(&VmReceiveMigration)),
@@ -264,6 +268,7 @@ pub static HTTP_ROUTES: LazyLock<HttpRoutes> = LazyLock::new(|| {
         endpoint!("/vm.resize-zone"),
         Box::new(VmActionHandler::new(&VmResizeZone)),
     );
+    #[cfg(feature = "snapshot-restore")]
     r.routes.insert(
         endpoint!("/vm.restore"),
         Box::new(VmActionHandler::new(&VmRestore)),
@@ -272,6 +277,7 @@ pub static HTTP_ROUTES: LazyLock<HttpRoutes> = LazyLock::new(|| {
         endpoint!("/vm.resume"),
         Box::new(VmActionHandler::new(&VmResume)),
     );
+    #[cfg(feature = "migration")]
     r.routes.insert(
         endpoint!("/vm.send-migration"),
         Box::new(VmActionHandler::new(&VmSendMigration)),
@@ -280,6 +286,7 @@ pub static HTTP_ROUTES: LazyLock<HttpRoutes> = LazyLock::new(|| {
         endpoint!("/vm.shutdown"),
         Box::new(VmActionHandler::new(&VmShutdown)),
     );
+    #[cfg(feature = "snapshot-restore")]
     r.routes.insert(
         endpoint!("/vm.snapshot"),
         Box::new(VmActionHandler::new(&VmSnapshot)),

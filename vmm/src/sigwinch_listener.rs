@@ -18,11 +18,10 @@ use libc::{
     poll, pollfd, setsid, sigemptyset, siginfo_t, signal, sigprocmask, syscall, tcgetpgrp,
     tcsetpgrp,
 };
-use seccompiler::{BpfProgramRef, SeccompAction, apply_filter};
 use vmm_sys_util::signal::register_signal_handler;
 
 use crate::clone3::{CLONE_CLEAR_SIGHAND, clone_args, clone3};
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{BpfProgramRef, SeccompAction, Thread, apply_filter, get_seccomp_filter};
 
 thread_local! {
     // The tty file descriptor is stored in a global variable so it

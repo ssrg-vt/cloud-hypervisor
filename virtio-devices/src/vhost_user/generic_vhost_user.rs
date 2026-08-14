@@ -8,20 +8,19 @@ use std::sync::{Arc, Barrier, Mutex};
 
 use event_monitor::event;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use vhost::vhost_user::message::{
     VhostUserConfigFlags, VhostUserProtocolFeatures, VhostUserVirtioFeatures,
 };
 use vhost::vhost_user::{FrontendReqHandler, VhostUserFrontend, VhostUserFrontendReqHandler};
 use vm_device::UserspaceMapping;
+use vm_lifecycle::MemoryRangeTable;
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_memory::GuestMemoryAtomic;
-use vm_migration::protocol::MemoryRangeTable;
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 
 use super::vu_common_ctrl::VhostUserHandle;
 use super::{Error, Result};
-use crate::seccomp_filters::Thread;
+use crate::seccomp::{SeccompAction, Thread};
 use crate::thread_helper::spawn_virtio_thread;
 use crate::vhost_user::{VhostUserCommon, VhostUserState};
 use crate::{

@@ -24,17 +24,16 @@ use std::{io, result};
 use anyhow::anyhow;
 use event_monitor::event;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use virtio_queue::{DescriptorChain, Queue, QueueT};
 use vm_device::dma_mapping::ExternalDmaMapping;
+use vm_lifecycle::MemoryRangeTable;
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_memory::{
     Address, ByteValued, Bytes, GuestAddress, GuestAddressSpace, GuestMemoryAtomic,
     GuestMemoryError, GuestMemoryLoadGuard, GuestMemoryRegion,
 };
-use vm_migration::protocol::MemoryRangeTable;
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 
 use super::{
@@ -44,7 +43,7 @@ use super::{
 };
 #[cfg(feature = "mprotect")]
 use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
-use crate::seccomp_filters::Thread;
+use crate::seccomp::{SeccompAction, Thread};
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, GuestRegionMmap, VirtioInterrupt, VirtioInterruptType};
 

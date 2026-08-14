@@ -39,6 +39,7 @@ use devices::AcpiNotificationFlags;
 use devices::interrupt_controller;
 #[cfg(feature = "fw_cfg")]
 use devices::legacy::fw_cfg::FwCfgItem;
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 #[cfg(all(target_arch = "aarch64", feature = "guest_debug"))]
 use gdbstub_arch::aarch64::reg::AArch64CoreRegs as CoreRegs;
@@ -67,20 +68,22 @@ use linux_loader::loader::elf::PvhBootCapability::PvhEntryPresent;
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
 use linux_loader::loader::pe::Error::InvalidImageMagicNumber;
 use log::{error, info, warn};
-use seccompiler::SeccompAction;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
 use vm_device::Bus;
+use vm_lifecycle::{
+    MemoryRangeTable, Migratable, MigratableError, Pausable, Snapshot, Snapshottable,
+    Transportable, snapshot_from_id,
+};
 #[cfg(feature = "tdx")]
 use vm_memory::GuestMemory;
 #[cfg(feature = "tdx")]
 use vm_memory::{Address, ByteValued, GuestMemoryRegion, ReadVolatile};
 use vm_memory::{Bytes, GuestAddress, GuestAddressSpace, GuestMemoryAtomic};
-use vm_migration::protocol::{MemoryRangeTable, Request, Response};
-use vm_migration::{
-    Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable, snapshot_from_id,
-};
+#[cfg(feature = "migration")]
+use vm_migration::protocol::{Request, Response};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 
@@ -96,6 +99,7 @@ use crate::device_tree::DeviceTree;
 use crate::gdb::{Debuggable, DebuggableError, GdbRequestPayload, GdbResponsePayload};
 #[cfg(feature = "igvm")]
 use crate::igvm::igvm_loader;
+#[cfg(feature = "landlock")]
 use crate::landlock::LandlockError;
 use crate::memory_manager::{
     Error as MemoryManagerError, MemoryManager, MemoryManagerSnapshotData,
@@ -107,6 +111,7 @@ use crate::migration::url_to_file;
 use crate::migration::{SNAPSHOT_CONFIG_FILE, SNAPSHOT_STATE_FILE, url_to_path};
 #[cfg(target_arch = "x86_64")]
 use crate::multiboot::{Error as MultibootError, Multiboot};
+use crate::seccomp::SeccompAction;
 #[cfg(all(
     feature = "kvm",
     feature = "sev_snp",
@@ -124,6 +129,16 @@ use crate::{
     CPU_MANAGER_SNAPSHOT_ID, DEVICE_MANAGER_SNAPSHOT_ID, GuestMemoryMmap,
     MEMORY_MANAGER_SNAPSHOT_ID, PciDeviceInfo, cpu,
 };
+
+#[cfg(not(feature = "event-monitor"))]
+macro_rules! event {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 /// Errors associated with VM management
 #[derive(Debug, Error)]
@@ -161,6 +176,7 @@ pub enum Error {
     #[error("Cannot load the kernel command line in memory")]
     LoadCmdLine(#[source] linux_loader::loader::Error),
 
+    #[cfg(feature = "landlock")]
     #[error("Failed to apply landlock config during vm_create")]
     ApplyLandlock(#[source] LandlockError),
 
@@ -262,10 +278,10 @@ pub enum Error {
     InvalidNumaConfig,
 
     #[error("Cannot create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Cannot apply seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     #[error("Failed resizing a memory zone")]
     ResizeZone,
@@ -1313,6 +1329,7 @@ impl Vm {
                     for memory_zone in memory_zones.iter() {
                         if let Some(mm_zone) = mm_zones.get(memory_zone) {
                             node.memory_regions.extend(mm_zone.regions().clone());
+                            #[cfg(feature = "virtio-mem")]
                             if let Some(virtiomem_zone) = mm_zone.virtio_mem_zone() {
                                 node.hotplug_regions.push(virtiomem_zone.region().clone());
                             }
@@ -3121,6 +3138,7 @@ impl Vm {
             .virtio_mem_plugged_size()
     }
 
+    #[cfg(feature = "migration")]
     pub fn send_memory_fds(
         &mut self,
         socket: &mut UnixStream,

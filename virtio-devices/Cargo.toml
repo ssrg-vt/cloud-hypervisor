@@ -6,15 +6,41 @@ rust-version.workspace = true
 version = "0.1.0"
 
 [features]
-default = []
+default = [
+  "balloon",
+  "block",
+  "console",
+  "iommu",
+  "mem",
+  "net",
+  "pmem",
+  "rng",
+  "vdpa",
+  "vhost-user",
+  "vsock",
+  "watchdog",
+]
+balloon = []
+block = ["dep:block"]
+console = ["dep:serial_buffer"]
+iommu = []
 kvm = ["pci/kvm"]
 mprotect = []
-mshv = ["pci/mshv"]
-sev_snp = ["mshv-ioctls"]
+mem = []
+mshv = ["dep:mshv-ioctls", "pci/mshv"]
+net = ["dep:net_util"]
+pmem = []
+rng = []
+seccomp = ["dep:seccompiler"]
+sev_snp = []
+vdpa = ["dep:vhost"]
+vhost-user = ["dep:block", "dep:net_util", "dep:vhost"]
+vsock = []
+watchdog = []
 
 [dependencies]
 anyhow = { workspace = true }
-block = { path = "../block" }
+block = { path = "../block", default-features = false, optional = true }
 byteorder = { workspace = true }
 epoll = { workspace = true }
 event_monitor = { path = "../event_monitor" }
@@ -22,17 +48,17 @@ hypervisor = { path = "../hypervisor" }
 libc = { workspace = true }
 log = { workspace = true }
 mshv-ioctls = { workspace = true, optional = true }
-net_util = { path = "../net_util" }
+net_util = { path = "../net_util", optional = true }
 pci = { path = "../pci" }
 rate_limiter = { path = "../rate_limiter" }
-seccompiler = { workspace = true }
+seccompiler = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_with = { workspace = true, default-features = false, features = [
   "macros",
 ] }
-serial_buffer = { path = "../serial_buffer" }
+serial_buffer = { path = "../serial_buffer", optional = true }
 thiserror = { workspace = true }
-vhost = { workspace = true, features = [
+vhost = { workspace = true, optional = true, features = [
   "vhost-kern",
   "vhost-user-backend",
   "vhost-user-frontend",
@@ -47,7 +73,7 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
 vm-virtio = { path = "../vm-virtio" }
 vmm-sys-util = { workspace = true }
 

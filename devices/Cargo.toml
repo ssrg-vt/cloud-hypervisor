@@ -12,7 +12,7 @@ arch = { path = "../arch" }
 bitfield-struct = { version = "0.13.0", optional = true }
 bitflags = { workspace = true }
 byteorder = { workspace = true }
-event_monitor = { path = "../event_monitor" }
+event_monitor = { path = "../event_monitor", optional = true }
 hypervisor = { path = "../hypervisor" }
 libc = { workspace = true }
 linux-loader = { workspace = true, features = [
@@ -25,7 +25,7 @@ num_enum = "0.7.6"
 pci = { path = "../pci" }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
-tpm = { path = "../tpm" }
+tpm = { path = "../tpm", optional = true }
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { workspace = true, features = [
@@ -33,7 +33,7 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
 vmm-sys-util = { workspace = true }
 zerocopy = { version = "0.8.48", features = [
   "alloc",
@@ -45,10 +45,13 @@ arch = { path = "../arch" }
 
 [features]
 default = []
+debug-console = []
 fw_cfg = ["arch/fw_cfg", "bitfield-struct", "linux-loader", "zerocopy"]
+event-monitor = ["dep:event_monitor"]
 ivshmem = []
 kvm = ["arch/kvm"]
 pvmemcontrol = []
+tpm = ["dep:tpm"]
 
 [lints]
 workspace = true

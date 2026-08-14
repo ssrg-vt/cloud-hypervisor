@@ -292,7 +292,7 @@ pub mod unit_tests {
                     PathBuf::from("/test/sock"),
                     TestBackend::new(),
                     false,
-                    seccompiler::SeccompAction::Trap,
+                    crate::seccomp::SeccompAction::Trap,
                     EventFd::new(EFD_NONBLOCK).unwrap(),
                     None,
                 )

@@ -42,15 +42,21 @@ use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::api::VmCoredump;
-use crate::api::http::http_endpoint::fds_helper::{attach_fds_to_cfg, attach_fds_to_cfgs};
+use crate::api::http::http_endpoint::fds_helper::attach_fds_to_cfg;
+#[cfg(feature = "snapshot-restore")]
+use crate::api::http::http_endpoint::fds_helper::attach_fds_to_cfgs;
 use crate::api::http::{EndpointHandler, HttpError, error_response};
 use crate::api::{
     AddDisk, ApiAction, ApiError, ApiRequest, NetConfig, VmAddDevice, VmAddFs,
     VmAddGenericVhostUser, VmAddNet, VmAddPmem, VmAddUserDevice, VmAddVdpa, VmAddVsock, VmBoot,
-    VmConfig, VmCounters, VmDelete, VmNmi, VmPause, VmPowerButton, VmReboot, VmReceiveMigration,
-    VmRemoveDevice, VmResize, VmResizeDisk, VmResizeZone, VmRestore, VmResume, VmSendMigration,
-    VmShutdown, VmSnapshot,
+    VmConfig, VmCounters, VmDelete, VmNmi, VmPause, VmPowerButton, VmReboot, VmRemoveDevice,
+    VmResize, VmResizeDisk, VmResizeZone, VmResume, VmShutdown,
 };
+#[cfg(feature = "migration")]
+use crate::api::{VmReceiveMigration, VmSendMigration};
+#[cfg(feature = "snapshot-restore")]
+use crate::api::{VmRestore, VmSnapshot};
+#[cfg(feature = "snapshot-restore")]
 use crate::config::RestoreConfig;
 use crate::cpu::Error as CpuError;
 use crate::vm::Error as VmError;
@@ -116,7 +122,10 @@ mod fds_helper {
     mod config_with_fds_impls {
         use std::os::fd::RawFd;
 
-        use super::{ConfigWithFDs, ConfigWithVariableFDs};
+        use super::ConfigWithFDs;
+        #[cfg(feature = "snapshot-restore")]
+        use super::ConfigWithVariableFDs;
+        #[cfg(feature = "snapshot-restore")]
         use crate::config::RestoredNetConfig;
         use crate::vm_config::NetConfig;
 
@@ -134,6 +143,7 @@ mod fds_helper {
             }
         }
 
+        #[cfg(feature = "snapshot-restore")]
         impl ConfigWithFDs for RestoredNetConfig {
             fn id(&self) -> Option<&str> {
                 Some(self.id.as_str())
@@ -148,6 +158,7 @@ mod fds_helper {
             }
         }
 
+        #[cfg(feature = "snapshot-restore")]
         impl ConfigWithVariableFDs for RestoredNetConfig {
             fn expected_num_fds(&self) -> usize {
                 self.num_fds
@@ -196,6 +207,7 @@ mod fds_helper {
     /// - `cfgs`: List of network configurations where each network can have up to `n` FDs.
     ///
     /// [module description]: self
+    #[cfg(feature = "snapshot-restore")]
     pub fn attach_fds_to_cfgs<T: ConfigWithVariableFDs>(
         device_fds: Vec<File>,
         cfgs: &mut [&mut T],
@@ -428,8 +440,11 @@ vm_action_put_handler_body!(VmAddUserDevice);
 vm_action_put_handler_body!(VmRemoveDevice);
 vm_action_put_handler_body!(VmResizeDisk);
 vm_action_put_handler_body!(VmResizeZone);
+#[cfg(feature = "snapshot-restore")]
 vm_action_put_handler_body!(VmSnapshot);
+#[cfg(feature = "migration")]
 vm_action_put_handler_body!(VmReceiveMigration);
+#[cfg(feature = "migration")]
 vm_action_put_handler_body!(VmSendMigration);
 
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
@@ -489,6 +504,7 @@ impl GetHandler for VmResize {}
 
 // Special handling for virtio-net devices backed by network FDs.
 // See module description for more info.
+#[cfg(feature = "snapshot-restore")]
 impl PutHandler for VmRestore {
     fn handle_request(
         &'static self,
@@ -514,6 +530,7 @@ impl PutHandler for VmRestore {
     }
 }
 
+#[cfg(feature = "snapshot-restore")]
 impl GetHandler for VmRestore {}
 
 // Common handler for boot, shutdown and reboot

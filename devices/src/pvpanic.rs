@@ -8,6 +8,7 @@ use std::result;
 use std::sync::{Arc, Barrier};
 
 use anyhow::anyhow;
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 use log::{debug, info};
 use pci::{
@@ -19,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vm_allocator::{AddressAllocator, SystemAllocator};
 use vm_device::{BusDevice, Resource};
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_memory::{Address, GuestAddress};
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 
 const PVPANIC_VENDOR_ID: u16 = 0x1b36;
 const PVPANIC_DEVICE_ID: u16 = 0x0011;
@@ -67,7 +68,7 @@ pub struct PvPanicDeviceState {
 
 impl PvPanicDevice {
     pub fn new(id: String, snapshot: Option<&Snapshot>) -> Result<Self, PvPanicError> {
-        let pci_configuration_state = vm_migration::state_from_id(snapshot, PCI_CONFIGURATION_ID)
+        let pci_configuration_state = vm_lifecycle::state_from_id(snapshot, PCI_CONFIGURATION_ID)
             .map_err(|e| {
             PvPanicError::RetrievePciConfigurationState(anyhow!(
                 "Failed to get PciConfigurationState from Snapshot: {e}"
@@ -149,6 +150,7 @@ impl BusDevice for PvPanicDevice {
     fn write(&mut self, _base: u64, _offset: u64, data: &[u8]) -> Option<Arc<Barrier>> {
         let event = self.event_to_string(data[0]);
         info!("pvpanic got guest event {event}");
+        #[cfg(feature = "event-monitor")]
         event!("guest", "panic", "event", &event);
         None
     }

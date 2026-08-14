@@ -4,6 +4,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(feature = "block")]
 use block::{BLKDISCARD, BLKZEROOUT};
 use libc::{FIONBIO, TIOCGWINSZ, TUNSETOFFLOAD};
 use seccompiler::SeccompCmpOp::Eq;
@@ -58,7 +59,7 @@ const VFIO_IOMMU_UNMAP_DMA: u64 = 0x3b72;
 const IOMMU_IOAS_MAP: u64 = 0x3b85;
 const IOMMU_IOAS_UNMAP: u64 = 0x3b86;
 
-#[cfg(feature = "sev_snp")]
+#[cfg(all(feature = "mshv", feature = "sev_snp"))]
 fn mshv_sev_snp_ioctl_seccomp_rule() -> SeccompRule {
     and![
         Cond::new(
@@ -71,7 +72,7 @@ fn mshv_sev_snp_ioctl_seccomp_rule() -> SeccompRule {
     ]
 }
 
-#[cfg(feature = "sev_snp")]
+#[cfg(all(feature = "mshv", feature = "sev_snp"))]
 fn create_mshv_sev_snp_ioctl_seccomp_rule() -> Vec<SeccompRule> {
     or![mshv_sev_snp_ioctl_seccomp_rule()]
 }
@@ -79,7 +80,7 @@ fn create_mshv_sev_snp_ioctl_seccomp_rule() -> Vec<SeccompRule> {
 fn create_virtio_console_ioctl_seccomp_rule() -> Vec<SeccompRule> {
     or![
         and![Cond::new(1, ArgLen::Dword, Eq, TIOCGWINSZ as _).unwrap()],
-        #[cfg(feature = "sev_snp")]
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
         mshv_sev_snp_ioctl_seccomp_rule(),
     ]
 }
@@ -132,12 +133,26 @@ fn virtio_block_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
 }
 
 fn create_virtio_block_ioctl_seccomp_rule() -> Vec<SeccompRule> {
-    or![
-        and![Cond::new(1, ArgLen::Dword, Eq, BLKDISCARD as _).unwrap()],
-        and![Cond::new(1, ArgLen::Dword, Eq, BLKZEROOUT as _).unwrap()],
-        #[cfg(feature = "sev_snp")]
-        mshv_sev_snp_ioctl_seccomp_rule(),
-    ]
+    #[cfg(not(any(feature = "block", all(feature = "mshv", feature = "sev_snp"))))]
+    {
+        Vec::new()
+    }
+    #[cfg(any(feature = "block", all(feature = "mshv", feature = "sev_snp")))]
+    {
+        let mut rules = Vec::new();
+        #[cfg(feature = "block")]
+        {
+            rules.push(and![
+                Cond::new(1, ArgLen::Dword, Eq, BLKDISCARD as _).unwrap()
+            ]);
+            rules.push(and![
+                Cond::new(1, ArgLen::Dword, Eq, BLKZEROOUT as _).unwrap()
+            ]);
+        }
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
+        rules.push(mshv_sev_snp_ioctl_seccomp_rule());
+        rules
+    }
 }
 
 fn virtio_console_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
@@ -163,7 +178,7 @@ fn virtio_mem_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
 
 fn virtio_net_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
     vec![
-        #[cfg(feature = "sev_snp")]
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
         (libc::SYS_ioctl, create_mshv_sev_snp_ioctl_seccomp_rule()),
         (libc::SYS_readv, vec![]),
         (libc::SYS_timerfd_settime, vec![]),
@@ -174,7 +189,7 @@ fn virtio_net_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
 fn create_virtio_net_ctl_ioctl_seccomp_rule() -> Vec<SeccompRule> {
     or![
         and![Cond::new(1, ArgLen::Dword, Eq, TUNSETOFFLOAD as _).unwrap()],
-        #[cfg(feature = "sev_snp")]
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
         mshv_sev_snp_ioctl_seccomp_rule(),
     ]
 }
@@ -191,7 +206,7 @@ fn virtio_rng_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
     vec![
         (libc::SYS_sched_getaffinity, vec![]),
         (libc::SYS_set_robust_list, vec![]),
-        #[cfg(feature = "sev_snp")]
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
         (libc::SYS_ioctl, create_mshv_sev_snp_ioctl_seccomp_rule()),
     ]
 }
@@ -270,7 +285,7 @@ fn virtio_vhost_block_thread_rules() -> Vec<(i64, Vec<SeccompRule>)> {
 fn create_vsock_ioctl_seccomp_rule() -> Vec<SeccompRule> {
     or![
         and![Cond::new(1, ArgLen::Dword, Eq, FIONBIO as _).unwrap()],
-        #[cfg(feature = "sev_snp")]
+        #[cfg(all(feature = "mshv", feature = "sev_snp"))]
         mshv_sev_snp_ioctl_seccomp_rule(),
     ]
 }

@@ -3,71 +3,92 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
+#[cfg(feature = "migration")]
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write, stdout};
-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::io::FromRawFd;
+use std::os::unix::io::{AsRawFd, RawFd};
 use std::panic::AssertUnwindSafe;
 #[cfg(feature = "guest_debug")]
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvError, SendError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-#[cfg(not(target_arch = "riscv64"))]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{io, result, thread};
 
 use anyhow::{Context, anyhow};
 #[cfg(feature = "dbus_api")]
 use api::dbus::{DBusApiOptions, DBusApiShutdownChannels};
+#[cfg(feature = "http_api")]
 use api::http::HttpApiHandle;
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 use arch::x86_64::MAX_SUPPORTED_CPUS_LEGACY;
 use console_devices::{ConsoleInfo, pre_create_console_devices};
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
+#[cfg(feature = "landlock")]
 use landlock::LandlockError;
 use libc::{EFD_NONBLOCK, SIGINT, SIGTERM, TCSANOW, tcsetattr, termios};
 use log::{debug, error, info, trace, warn};
+#[cfg(feature = "migration")]
 use memory_manager::MemoryManagerSnapshotData;
 use pci::PciBdf;
-use seccompiler::{SeccompAction, apply_filter};
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 use signal_hook::iterator::{Handle, Signals};
 use thiserror::Error;
+#[cfg(feature = "tracing")]
 use tracer::trace_scoped;
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
+#[cfg(feature = "migration")]
 use vm_memory::GuestMemoryAtomic;
 use vm_memory::bitmap::AtomicBitmap;
+#[cfg(feature = "migration")]
 use vm_migration::protocol::*;
-use vm_migration::{
-    MemoryMigrationContext, Migratable, MigratableError, OngoingMigrationContext, Pausable,
-    Snapshot, Snapshottable, Transportable,
-};
+#[cfg(feature = "migration")]
+use vm_migration::{MemoryMigrationContext, OngoingMigrationContext};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::unblock_signal;
+#[cfg(feature = "migration")]
 use vmm_sys_util::sock_ctrl_msg::ScmSocket;
 
-use crate::api::{
-    ApiRequest, ApiResponse, RequestHandler, TimeoutStrategy, VmInfoResponse,
-    VmReceiveMigrationData, VmSendMigrationData, VmmPingResponse,
-};
-use crate::config::{MemoryRestoreMode, RestoreConfig, add_to_config};
+use crate::api::{ApiRequest, ApiResponse, RequestHandler, VmInfoResponse, VmmPingResponse};
+#[cfg(feature = "migration")]
+use crate::api::{TimeoutStrategy, VmReceiveMigrationData, VmSendMigrationData};
+use crate::config::add_to_config;
+#[cfg(feature = "snapshot-restore")]
+use crate::config::{MemoryRestoreMode, RestoreConfig};
 #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
 use crate::coredump::GuestDebuggable;
+#[cfg(feature = "landlock")]
 use crate::landlock::Landlock;
+#[cfg(feature = "migration")]
 use crate::memory_manager::MemoryManager;
-#[cfg(all(feature = "kvm", target_arch = "x86_64"))]
+#[cfg(all(feature = "snapshot-restore", feature = "kvm", target_arch = "x86_64"))]
 use crate::migration::get_vm_snapshot;
+#[cfg(feature = "snapshot-restore")]
 use crate::migration::{recv_vm_config, recv_vm_state};
+#[cfg(feature = "migration")]
 use crate::migration_transport::{
     ReceiveAdditionalConnections, ReceiveListener, SendAdditionalConnections, SocketStream,
 };
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::vm::{Error as VmError, Vm, VmState};
 use crate::vm_config::{
     DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PmemConfig,
     UserDeviceConfig, VdpaConfig, VmConfig, VsockConfig,
 };
+
+#[cfg(not(feature = "event-monitor"))]
+macro_rules! event {
+    ($($tt:tt)*) => {};
+}
+
+#[cfg(not(feature = "tracing"))]
+macro_rules! trace_scoped {
+    ($($tt:tt)*) => {};
+}
 
 mod acpi;
 pub mod api;
@@ -84,13 +105,18 @@ mod gdb;
 #[cfg(feature = "igvm")]
 mod igvm;
 pub mod interrupt;
+#[cfg(feature = "landlock")]
 pub mod landlock;
 pub mod memory_manager;
 pub mod migration;
+#[cfg(feature = "migration")]
 pub mod migration_transport;
 mod multiboot;
 mod pci_segment;
+pub mod seccomp;
+#[cfg(feature = "seccomp")]
 pub mod seccomp_filters;
+#[cfg(feature = "console-devices")]
 mod serial_manager;
 #[cfg(all(
     feature = "kvm",
@@ -155,6 +181,7 @@ pub enum Error {
     CreateDBusSession(#[source] zbus::Error),
 
     /// Cannot create `event-monitor` thread
+    #[cfg(feature = "event-monitor")]
     #[error("Error spawning `event-monitor` thread")]
     EventMonitorThreadSpawn(#[source] io::Error),
 
@@ -184,11 +211,11 @@ pub enum Error {
 
     /// Cannot create seccomp filter
     #[error("Error creating seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     /// Cannot apply seccomp filter
     #[error("Error applying seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     /// Error activating virtio devices
     #[error("Error activating virtio devices")]
@@ -197,10 +224,12 @@ pub enum Error {
     /// Error creating API server
     // TODO We should add #[source] here once the type implements Error.
     // Then we also can remove the `: {}` to align with the other errors.
+    #[cfg(feature = "http_api")]
     #[error("Error creating API server: {0}")]
     CreateApiServer(micro_http::ServerError),
 
     /// Error binding API server socket
+    #[cfg(feature = "http_api")]
     #[error("Error creation API server's socket")]
     CreateApiServerSocket(#[source] io::Error),
 
@@ -225,10 +254,12 @@ pub enum Error {
     ThreadCleanup(std::boxed::Box<dyn std::any::Any + std::marker::Send>),
 
     /// Cannot create Landlock object
+    #[cfg(feature = "landlock")]
     #[error("Error creating landlock object")]
     CreateLandlock(#[source] LandlockError),
 
     /// Cannot apply landlock based sandboxing
+    #[cfg(feature = "landlock")]
     #[error("Error applying landlock")]
     ApplyLandlock(#[source] LandlockError),
 }
@@ -361,6 +392,8 @@ impl Serialize for PciDeviceInfo {
 
 pub fn feature_list() -> Vec<String> {
     vec![
+        #[cfg(feature = "acpi-hotplug")]
+        "acpi-hotplug".to_string(),
         #[cfg(feature = "dbus_api")]
         "dbus_api".to_string(),
         #[cfg(feature = "dhat-heap")]
@@ -369,25 +402,70 @@ pub fn feature_list() -> Vec<String> {
         "fw_cfg".to_string(),
         #[cfg(feature = "guest_debug")]
         "guest_debug".to_string(),
+        #[cfg(feature = "http_api")]
+        "http_api".to_string(),
         #[cfg(feature = "igvm")]
         "igvm".to_string(),
         #[cfg(feature = "io_uring")]
         "io_uring".to_string(),
         #[cfg(feature = "kvm")]
         "kvm".to_string(),
+        #[cfg(feature = "landlock")]
+        "landlock".to_string(),
         #[cfg(feature = "mshv")]
         "mshv".to_string(),
+        #[cfg(feature = "migration")]
+        "migration".to_string(),
+        #[cfg(feature = "numa")]
+        "numa".to_string(),
+        #[cfg(feature = "seccomp")]
+        "seccomp".to_string(),
+        #[cfg(feature = "snapshot-restore")]
+        "snapshot-restore".to_string(),
         #[cfg(feature = "sev_snp")]
         "sev_snp".to_string(),
         #[cfg(feature = "tdx")]
         "tdx".to_string(),
+        #[cfg(feature = "tpm")]
+        "tpm".to_string(),
         #[cfg(feature = "tracing")]
         "tracing".to_string(),
+        #[cfg(feature = "vfio")]
+        "vfio".to_string(),
+        #[cfg(feature = "vfio-user")]
+        "vfio-user".to_string(),
         #[cfg(feature = "ivshmem")]
         "ivshmem".to_string(),
+        #[cfg(feature = "console-devices")]
+        "console-devices".to_string(),
+        #[cfg(feature = "virtio-balloon")]
+        "virtio-balloon".to_string(),
+        #[cfg(feature = "virtio-block")]
+        "virtio-block".to_string(),
+        #[cfg(feature = "virtio-console")]
+        "virtio-console".to_string(),
+        #[cfg(feature = "virtio-iommu")]
+        "virtio-iommu".to_string(),
+        #[cfg(feature = "virtio-mem")]
+        "virtio-mem".to_string(),
+        #[cfg(feature = "virtio-net")]
+        "virtio-net".to_string(),
+        #[cfg(feature = "virtio-pmem")]
+        "virtio-pmem".to_string(),
+        #[cfg(feature = "virtio-rng")]
+        "virtio-rng".to_string(),
+        #[cfg(feature = "virtio-vdpa")]
+        "virtio-vdpa".to_string(),
+        #[cfg(feature = "virtio-vhost-user")]
+        "virtio-vhost-user".to_string(),
+        #[cfg(feature = "virtio-vsock")]
+        "virtio-vsock".to_string(),
+        #[cfg(feature = "virtio-watchdog")]
+        "virtio-watchdog".to_string(),
     ]
 }
 
+#[cfg(feature = "event-monitor")]
 pub fn start_event_monitor_thread(
     mut monitor: event_monitor::Monitor,
     seccomp_action: &SeccompAction,
@@ -410,6 +488,7 @@ pub fn start_event_monitor_thread(
                         exit_event.write(1).ok();
                     })?;
             }
+            #[cfg(feature = "landlock")]
             if landlock_enable {
                 Landlock::new()
                     .map_err(Error::CreateLandlock)?
@@ -450,8 +529,8 @@ pub fn start_event_monitor_thread(
 #[allow(clippy::too_many_arguments)]
 pub fn start_vmm_thread(
     vmm_version: VmmVersionInfo,
-    http_path: &Option<String>,
-    http_fd: Option<RawFd>,
+    #[cfg(feature = "http_api")] http_path: &Option<String>,
+    #[cfg(feature = "http_api")] http_fd: Option<RawFd>,
     #[cfg(feature = "dbus_api")] dbus_options: Option<DBusApiOptions>,
     api_event: EventFd,
     api_sender: Sender<ApiRequest>,
@@ -533,6 +612,7 @@ pub fn start_vmm_thread(
         None => None,
     };
 
+    #[cfg(feature = "http_api")]
     let http_api_handle = if let Some(http_path) = http_path {
         Some(api::start_http_path_thread(
             http_path,
@@ -573,11 +653,13 @@ pub fn start_vmm_thread(
         thread_handle: thread,
         #[cfg(feature = "dbus_api")]
         dbus_shutdown_chs,
+        #[cfg(feature = "http_api")]
         http_api_handle,
     })
 }
 
 /// Measures the time of the callback, in case it returns `Ok`.
+#[cfg(any(feature = "migration", feature = "snapshot-restore"))]
 fn measure_ok<T, E, F>(f: F) -> result::Result<(T, Duration), E>
 where
     F: FnOnce() -> result::Result<T, E>,
@@ -588,6 +670,7 @@ where
     Ok((value, duration))
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize)]
 struct VmMigrationConfig {
     vm_config: Arc<Mutex<VmConfig>>,
@@ -615,6 +698,7 @@ pub struct VmmThreadHandle {
     pub thread_handle: thread::JoinHandle<Result<()>>,
     #[cfg(feature = "dbus_api")]
     pub dbus_shutdown_chs: Option<DBusApiShutdownChannels>,
+    #[cfg(feature = "http_api")]
     pub http_api_handle: Option<HttpApiHandle>,
 }
 
@@ -644,12 +728,14 @@ pub struct Vmm {
 
 /// Just a wrapper for the data that goes into
 /// [`ReceiveMigrationState::Configured`]
+#[cfg(feature = "migration")]
 struct ReceiveMigrationConfiguredData {
     memory_manager: Arc<Mutex<MemoryManager>>,
     guest_memory: GuestMemoryAtomic<GuestMemoryMmap>,
     connections: ReceiveAdditionalConnections,
 }
 /// The receiver's state machine behind the migration protocol.
+#[cfg(feature = "migration")]
 enum ReceiveMigrationState {
     /// The connection is established and we haven't received any commands yet.
     Established,
@@ -681,6 +767,7 @@ enum ReceiveMigrationState {
     Aborted,
 }
 
+#[cfg(feature = "migration")]
 impl ReceiveMigrationState {
     fn variant_name(&self) -> &'static str {
         match self {
@@ -762,7 +849,8 @@ impl Vmm {
                                     return;
                                 }
 
-                            if landlock_enable{
+                            #[cfg(feature = "landlock")]
+                            if landlock_enable {
                                 match Landlock::new() {
                                     Ok(landlock) => {
                                         let _ = landlock.restrict_self().map_err(Error::ApplyLandlock).map_err(|e| {
@@ -861,6 +949,7 @@ impl Vmm {
     }
 
     /// Try to receive a file descriptor from a socket. Returns the slot number and the file descriptor.
+    #[cfg(feature = "migration")]
     fn vm_receive_memory_fd(
         socket: &mut SocketStream,
     ) -> std::result::Result<(u32, File), MigratableError> {
@@ -883,6 +972,7 @@ impl Vmm {
     ///
     /// **Note**: This function is responsible for consuming any payloads! It also must
     /// _not_ write any response to the socket.
+    #[cfg(feature = "migration")]
     fn vm_receive_migration_step(
         &mut self,
         socket: &mut SocketStream,
@@ -1026,6 +1116,7 @@ impl Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_config<T>(
         &mut self,
         req: &Request,
@@ -1059,6 +1150,7 @@ impl Vmm {
             MigratableError::MigrateReceive(anyhow!("Error creating console devices: {e:?}"))
         })?);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()
@@ -1115,6 +1207,7 @@ impl Vmm {
     /// Receives the final VM state (devices, vCPUs) and restores the VM.
     ///
     /// Measures the time for each step.
+    #[cfg(feature = "migration")]
     fn vm_receive_state<T>(
         &mut self,
         req: &Request,
@@ -1207,6 +1300,7 @@ impl Vmm {
     ///
     /// This returns as soon as the precopy migration indicates it is converged
     /// (e.g., reasonably small downtime) is reached.
+    #[cfg(feature = "migration")]
     fn do_memory_iterations(
         vm: &mut Vm,
         socket: &mut SocketStream,
@@ -1282,6 +1376,7 @@ impl Vmm {
     ///   dirty-page iteration.
     /// * `Err(_)` – the timeout was reached and [`TimeoutStrategy::Cancel`]
     ///   is in effect.
+    #[cfg(feature = "migration")]
     fn is_precopy_converged(
         ctx: &MemoryMigrationContext,
         send_data_migration: &VmSendMigrationData,
@@ -1353,6 +1448,7 @@ impl Vmm {
     /// [`OngoingMigrationContext`].
     ///
     /// [finalized]: MemoryMigrationContext::finalize
+    #[cfg(feature = "migration")]
     fn do_memory_migration(
         vm: &mut Vm,
         socket: &mut SocketStream,
@@ -1399,6 +1495,7 @@ impl Vmm {
     }
 
     /// Performs a migration including all its phases.
+    #[cfg(feature = "migration")]
     fn send_migration(
         vm: &mut Vm,
         #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
@@ -1559,7 +1656,11 @@ impl Vmm {
         vm.complete_migration()
     }
 
-    #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
+    #[cfg(all(
+        any(feature = "migration", feature = "snapshot-restore"),
+        feature = "kvm",
+        target_arch = "x86_64"
+    ))]
     fn vm_check_cpuid_compatibility(
         &self,
         src_vm_config: &Arc<Mutex<VmConfig>>,
@@ -1600,6 +1701,7 @@ impl Vmm {
         })
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(
         &mut self,
         source_url: &str,
@@ -1657,6 +1759,7 @@ impl Vmm {
         )?;
         self.vm = Some(vm);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()
@@ -1795,6 +1898,7 @@ impl Vmm {
     }
 }
 
+#[cfg(feature = "landlock")]
 fn apply_landlock(vm_config: &mut VmConfig) -> result::Result<(), LandlockError> {
     vm_config.apply_landlock()?;
     Ok(())
@@ -1812,6 +1916,7 @@ impl RequestHandler for Vmm {
         self.console_info =
             Some(pre_create_console_devices(self).map_err(VmError::CreateConsoleDevices)?);
 
+        #[cfg(feature = "landlock")]
         if self
             .vm_config
             .as_ref()
@@ -1824,10 +1929,13 @@ impl RequestHandler for Vmm {
     }
 
     fn vm_boot(&mut self) -> result::Result<(), VmError> {
+        #[cfg(feature = "tracing")]
         tracer::start();
         info!("Booting VM");
+        #[cfg(feature = "event-monitor")]
         event!("vm", "booting");
         let r = {
+            #[cfg(feature = "tracing")]
             trace_scoped!("vm_boot");
             // If we don't have a config, we cannot boot a VM.
             if self.vm_config.is_none() {
@@ -1889,8 +1997,10 @@ impl RequestHandler for Vmm {
                 Err(VmError::VmNotCreated)
             }
         };
+        #[cfg(feature = "tracing")]
         tracer::end();
         if r.is_ok() {
+            #[cfg(feature = "event-monitor")]
             event!("vm", "booted");
         }
         r
@@ -1912,6 +2022,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_snapshot(&mut self, destination_url: &str) -> result::Result<(), VmError> {
         if let Some(ref mut vm) = self.vm {
             // Drain console_info so that FDs are not reused
@@ -1927,6 +2038,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(&mut self, restore_cfg: RestoreConfig) -> result::Result<(), VmError> {
         if self.vm.is_some() || self.vm_config.is_some() {
             return Err(VmError::VmAlreadyCreated);
@@ -2506,6 +2618,7 @@ impl RequestHandler for Vmm {
         }
     }
 
+    #[cfg(feature = "migration")]
     fn vm_receive_migration(
         &mut self,
         receive_data_migration: VmReceiveMigrationData,
@@ -2562,6 +2675,7 @@ impl RequestHandler for Vmm {
         Ok(())
     }
 
+    #[cfg(feature = "migration")]
     fn vm_send_migration(
         &mut self,
         send_data_migration: VmSendMigrationData,

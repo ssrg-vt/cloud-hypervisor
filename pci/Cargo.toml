@@ -7,8 +7,12 @@ version = "0.1.0"
 
 [features]
 default = []
-kvm = ["hypervisor/kvm", "vfio-ioctls/kvm"]
-mshv = ["hypervisor/mshv", "vfio-ioctls/mshv"]
+kvm = ["hypervisor/kvm"]
+mshv = ["hypervisor/mshv"]
+vfio = ["dep:vfio-bindings", "dep:vfio-ioctls"]
+vfio-user = ["vfio", "dep:vfio_user"]
+vfio-kvm = ["vfio", "vfio-ioctls/kvm"]
+vfio-mshv = ["vfio", "vfio-ioctls/mshv"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -18,9 +22,9 @@ libc = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
-vfio-bindings = { workspace = true, features = ["fam-wrappers"] }
-vfio-ioctls = { workspace = true, default-features = false }
-vfio_user = { workspace = true }
+vfio-bindings = { workspace = true, features = ["fam-wrappers"], optional = true }
+vfio-ioctls = { workspace = true, default-features = false, optional = true }
+vfio_user = { workspace = true, optional = true }
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { workspace = true, features = [
@@ -28,7 +32,7 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
+vm-lifecycle = { path = "../vm-lifecycle" }
 vmm-sys-util = { workspace = true }
 
 [lints]

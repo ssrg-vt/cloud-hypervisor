@@ -1,61 +1,144 @@
 [package]
 authors = ["The Cloud Hypervisor Authors"]
+build = "build.rs"
 edition.workspace = true
 name = "vmm"
 rust-version.workspace = true
 version = "0.1.0"
 
 [features]
-dbus_api = ["blocking", "futures", "zbus"]
-default = []
+acpi-hotplug = []
+dbus_api = ["blocking", "event-monitor", "futures", "dep:flume", "zbus"]
+default = [
+  "acpi-hotplug",
+  "block-default-formats",
+  "console-devices",
+  "event-monitor",
+  "http_api",
+  "landlock",
+  "migration",
+  "numa",
+  "seccomp",
+  "snapshot-restore",
+  "tpm",
+  "vfio-kvm",
+  "vfio-user",
+  "virtio-default-devices",
+]
 dhat-heap = ["dhat"] # For heap profiling
 fw_cfg = ["devices/fw_cfg"]
+event-monitor = ["dep:event_monitor", "devices/event-monitor"]
 guest_debug = ["gdbstub", "gdbstub_arch", "kvm"]
-igvm = ["dep:igvm", "hex", "igvm_defs", "mshv-bindings", "range_map_vec"]
+http_api = ["dep:micro_http"]
+igvm = ["dep:igvm", "hex", "igvm_defs", "range_map_vec"]
 io_uring = ["block/io_uring"]
 ivshmem = ["devices/ivshmem"]
 kvm = [
   "arch/kvm",
   "hypervisor/kvm",
-  "iommufd-ioctls",
   "pci/kvm",
-  "vfio-ioctls/kvm",
-  "vfio-ioctls/vfio_cdev",
-  "virtio-devices/kvm",
   "vm-device/kvm",
 ]
+landlock = ["dep:landlock"]
 mshv = [
+  "dep:mshv-bindings",
   "hypervisor/mshv",
   "pci/mshv",
-  "vfio-ioctls/mshv",
   "virtio-devices/mshv",
   "vm-device/mshv",
 ]
+migration = ["dep:vm-migration"]
+numa = []
 pvmemcontrol = ["devices/pvmemcontrol"]
+seccomp = ["dep:seccompiler", "virtio-devices?/seccomp"]
 sev_snp = [
   "arch/sev_snp",
   "hypervisor/sev_snp",
+  "dep:sha2",
+  "dep:igvm",
   "igvm_defs",
   "virtio-devices/sev_snp",
 ]
-tdx = ["arch/tdx", "hypervisor/tdx"]
 mprotect = ["virtio-devices/mprotect"]
-tracing = ["tracer/tracing"]
+snapshot-restore = []
+tdx = ["kvm", "arch/tdx", "hypervisor/tdx"]
+tpm = ["devices/tpm"]
+tracing = ["dep:tracer", "tracer/tracing"]
+vfio = [
+  "dep:iommufd-ioctls",
+  "dep:vfio-ioctls",
+  "pci/vfio",
+  "vfio-ioctls/vfio_cdev",
+]
+vfio-user = ["dep:vfio_user", "pci/vfio-user"]
+vfio-kvm = [
+  "vfio",
+  "hypervisor/vfio-kvm",
+  "pci/vfio-kvm",
+  "vfio-ioctls/kvm",
+  "vm-device/vfio-kvm",
+]
+vfio-mshv = [
+  "vfio",
+  "hypervisor/vfio-mshv",
+  "pci/vfio-mshv",
+  "vfio-ioctls/mshv",
+  "vm-device/vfio-mshv",
+]
+virtio = [
+  "dep:rate_limiter",
+  "dep:virtio-bindings",
+  "dep:virtio-devices",
+  "dep:vm-virtio",
+  "virtio-devices/kvm",
+]
+virtio-balloon = ["virtio", "virtio-devices/balloon"]
+virtio-block = ["virtio", "dep:block", "virtio-devices/block"]
+virtio-console = ["virtio", "virtio-devices/console"]
+virtio-default-devices = [
+  "virtio-balloon",
+  "virtio-block",
+  "virtio-console",
+  "virtio-iommu",
+  "virtio-mem",
+  "virtio-net",
+  "virtio-pmem",
+  "virtio-rng",
+  "virtio-vdpa",
+  "virtio-vhost-user",
+  "virtio-vsock",
+  "virtio-watchdog",
+]
+virtio-iommu = ["virtio", "virtio-devices/iommu"]
+virtio-mem = ["virtio", "virtio-devices/mem"]
+virtio-net = ["virtio", "dep:net_util", "virtio-devices/net"]
+virtio-pmem = ["virtio", "virtio-devices/pmem"]
+virtio-rng = ["virtio", "virtio-devices/rng"]
+virtio-vdpa = ["virtio", "dep:vhost", "virtio-devices/vdpa"]
+virtio-vhost-user = ["virtio", "dep:block", "dep:net_util", "dep:vhost", "virtio-devices/vhost-user"]
+virtio-vsock = ["virtio", "virtio-devices/vsock"]
+virtio-watchdog = ["virtio", "virtio-devices/watchdog"]
+block-default-formats = ["block-raw", "block-qcow2", "block-vhd", "block-vhdx"]
+block-qcow2 = ["dep:block", "block/qcow2"]
+block-raw = ["dep:block", "block/raw"]
+block-vhd = ["dep:block", "block/vhd"]
+block-vhdx = ["dep:block", "block/vhdx"]
+console-devices = ["dep:serial_buffer", "devices/debug-console"]
 
 [dependencies]
 acpi_tables = { workspace = true }
 anyhow = { workspace = true }
 arch = { path = "../arch" }
 bitflags = { workspace = true }
-block = { path = "../block" }
+block = { path = "../block", default-features = false, optional = true }
 blocking = { version = "1.6.2", optional = true }
 cfg-if = { workspace = true }
 clap = { workspace = true }
 devices = { path = "../devices" }
 dhat = { workspace = true, optional = true }
 epoll = { workspace = true }
-event_monitor = { path = "../event_monitor" }
-flume = { workspace = true }
+event_monitor = { path = "../event_monitor", optional = true }
+flume = { workspace = true, optional = true }
 futures = { version = "0.3.32", optional = true }
 gdbstub = { version = "0.7.10", optional = true }
 gdbstub_arch = { version = "0.3.3", optional = true }
@@ -64,34 +147,34 @@ hypervisor = { path = "../hypervisor" }
 igvm = { workspace = true, optional = true }
 igvm_defs = { workspace = true, optional = true }
 iommufd-ioctls = { workspace = true, optional = true }
-landlock = "0.4.4"
+landlock = { version = "0.4.4", optional = true }
 libc = { workspace = true }
 linux-loader = { workspace = true, features = ["bzimage", "elf", "pe"] }
 log = { workspace = true }
-micro_http = { git = "https://github.com/firecracker-microvm/micro-http", branch = "main" }
+micro_http = { git = "https://github.com/firecracker-microvm/micro-http", branch = "main", optional = true }
 mshv-bindings = { workspace = true, features = [
   "fam-wrappers",
   "with-serde",
 ], optional = true }
-net_util = { path = "../net_util" }
+net_util = { path = "../net_util", optional = true }
 option_parser = { path = "../option_parser" }
 pci = { path = "../pci" }
 range_map_vec = { version = "0.2.0", optional = true }
-rate_limiter = { path = "../rate_limiter" }
-seccompiler = { workspace = true }
+rate_limiter = { path = "../rate_limiter", optional = true }
+seccompiler = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
-serial_buffer = { path = "../serial_buffer" }
-sha2 = { workspace = true }
+serial_buffer = { path = "../serial_buffer", optional = true }
+sha2 = { workspace = true, optional = true }
 signal-hook = { workspace = true }
 thiserror = { workspace = true }
-tracer = { path = "../tracer" }
+tracer = { path = "../tracer", optional = true }
 uuid = { workspace = true }
-vfio-ioctls = { workspace = true, default-features = false }
-vfio_user = { workspace = true }
-vhost = { workspace = true }
-virtio-bindings = { workspace = true }
-virtio-devices = { path = "../virtio-devices" }
+vfio-ioctls = { workspace = true, default-features = false, optional = true }
+vfio_user = { workspace = true, optional = true }
+vhost = { workspace = true, features = ["vhost-kern"], optional = true }
+virtio-bindings = { workspace = true, optional = true }
+virtio-devices = { path = "../virtio-devices", default-features = false, optional = true }
 vm-allocator = { path = "../vm-allocator" }
 vm-device = { path = "../vm-device" }
 vm-memory = { workspace = true, features = [
@@ -99,8 +182,9 @@ vm-memory = { workspace = true, features = [
   "backend-bitmap",
   "backend-mmap",
 ] }
-vm-migration = { path = "../vm-migration" }
-vm-virtio = { path = "../vm-virtio" }
+vm-lifecycle = { path = "../vm-lifecycle" }
+vm-migration = { path = "../vm-migration", optional = true }
+vm-virtio = { path = "../vm-virtio", optional = true }
 vmm-sys-util = { workspace = true, features = ["with-serde"] }
 zbus = { version = "5.15.0", optional = true }
 zerocopy = { workspace = true, features = ["alloc", "derive"] }

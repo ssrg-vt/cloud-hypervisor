@@ -11,7 +11,7 @@ use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vm_device::PciBarType;
-use vm_migration::{MigratableError, Pausable, Snapshot, Snapshottable};
+use vm_lifecycle::{MigratableError, Pausable, Snapshot, Snapshottable};
 
 use crate::device::BarReprogrammingParams;
 use crate::{MsixConfig, PciInterruptPin};

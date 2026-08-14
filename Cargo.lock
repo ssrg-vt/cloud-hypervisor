@@ -454,7 +454,6 @@ dependencies = [
  "log",
  "net_util",
  "option_parser",
- "seccompiler",
  "serde_json",
  "signal-hook",
  "test_infra",
@@ -603,8 +602,8 @@ dependencies = [
  "tpm",
  "vm-allocator",
  "vm-device",
+ "vm-lifecycle",
  "vm-memory",
- "vm-migration",
  "vmm-sys-util",
  "zerocopy",
 ]
@@ -1620,8 +1619,8 @@ dependencies = [
  "vfio_user",
  "vm-allocator",
  "vm-device",
+ "vm-lifecycle",
  "vm-memory",
- "vm-migration",
  "vmm-sys-util",
 ]
 
@@ -2503,8 +2502,8 @@ dependencies = [
  "virtio-queue",
  "vm-allocator",
  "vm-device",
+ "vm-lifecycle",
  "vm-memory",
- "vm-migration",
  "vm-virtio",
  "vmm-sys-util",
 ]
@@ -2551,6 +2550,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e21282841a059bb62627ce8441c491f09603622cd5a21c43bfedc85a2952f23"
 
 [[package]]
+name = "vm-lifecycle"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "itertools",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "vm-memory"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2571,6 +2581,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "vm-lifecycle",
  "vm-memory",
 ]
 
@@ -2635,6 +2646,7 @@ dependencies = [
  "virtio-devices",
  "vm-allocator",
  "vm-device",
+ "vm-lifecycle",
  "vm-memory",
  "vm-migration",
  "vm-virtio",

@@ -10,7 +10,6 @@ use std::thread;
 use futures::channel::oneshot;
 use futures::{FutureExt, executor};
 use log::{error, warn};
-use seccompiler::{SeccompAction, apply_filter};
 use vmm_sys_util::eventfd::EventFd;
 use zbus::connection::Builder;
 use zbus::fdo::{self, Result};
@@ -23,10 +22,14 @@ use crate::api::VmCoredump;
 use crate::api::{
     AddDisk, Body, VmAddDevice, VmAddFs, VmAddGenericVhostUser, VmAddNet, VmAddPmem,
     VmAddUserDevice, VmAddVdpa, VmAddVsock, VmBoot, VmCounters, VmCreate, VmDelete, VmInfo,
-    VmPause, VmPowerButton, VmReboot, VmReceiveMigration, VmRemoveDevice, VmResize, VmResizeZone,
-    VmRestore, VmResume, VmSendMigration, VmShutdown, VmSnapshot, VmmPing, VmmShutdown,
+    VmPause, VmPowerButton, VmReboot, VmRemoveDevice, VmResize, VmResizeZone, VmResume, VmShutdown,
+    VmmPing, VmmShutdown,
 };
-use crate::seccomp_filters::{Thread, get_seccomp_filter};
+#[cfg(feature = "migration")]
+use crate::api::{VmReceiveMigration, VmSendMigration};
+#[cfg(feature = "snapshot-restore")]
+use crate::api::{VmRestore, VmSnapshot};
+use crate::seccomp::{SeccompAction, Thread, apply_filter, get_seccomp_filter};
 use crate::{Error as VmmError, NetConfig, Result as VmmResult, VmConfig};
 
 pub type DBusApiShutdownChannels = (oneshot::Sender<()>, oneshot::Receiver<()>);
@@ -45,6 +48,16 @@ pub struct DBusApi {
 
 fn api_error(error: impl std::fmt::Debug + std::fmt::Display) -> fdo::Error {
     fdo::Error::Failed(format!("{error}"))
+}
+
+#[cfg(feature = "http_api")]
+fn body_bytes(body: &Body) -> &[u8] {
+    &body.body
+}
+
+#[cfg(not(feature = "http_api"))]
+fn body_bytes(body: &Body) -> &[u8] {
+    &body.0
 }
 
 // This method is intended to ensure that the DBusApi thread has enough time to
@@ -101,7 +114,7 @@ impl DBusApi {
             .map_err(api_error)?
             // We're using `from_utf8_lossy` here to not deal with the
             // error case of `from_utf8` as we know that `b.body` is valid JSON.
-            .map(|b| String::from_utf8_lossy(&b.body).to_string());
+            .map(|b| String::from_utf8_lossy(body_bytes(&b)).to_string());
 
         Ok(result.into())
     }
@@ -276,24 +289,52 @@ impl DBusApi {
             .map(|_| ())
     }
 
+    #[allow(unused_variables)]
     async fn vm_restore(&self, restore_config: String) -> Result<()> {
-        let restore_config = serde_json::from_str(&restore_config).map_err(api_error)?;
-        self.vm_action(&VmRestore, restore_config).await.map(|_| ())
+        #[cfg(feature = "snapshot-restore")]
+        {
+            let restore_config = serde_json::from_str(&restore_config).map_err(api_error)?;
+            self.vm_action(&VmRestore, restore_config).await.map(|_| ())
+        }
+
+        #[cfg(not(feature = "snapshot-restore"))]
+        Err(api_error(
+            "VmRestore requires the `snapshot-restore` feature to be enabled",
+        ))
     }
 
+    #[allow(unused_variables)]
     async fn vm_receive_migration(&self, receive_migration_data: String) -> Result<()> {
-        let receive_migration_data =
-            serde_json::from_str(&receive_migration_data).map_err(api_error)?;
-        self.vm_action(&VmReceiveMigration, receive_migration_data)
-            .await
-            .map(|_| ())
+        #[cfg(feature = "migration")]
+        {
+            let receive_migration_data =
+                serde_json::from_str(&receive_migration_data).map_err(api_error)?;
+            self.vm_action(&VmReceiveMigration, receive_migration_data)
+                .await
+                .map(|_| ())
+        }
+
+        #[cfg(not(feature = "migration"))]
+        Err(api_error(
+            "VmReceiveMigration requires the `migration` feature to be enabled",
+        ))
     }
 
+    #[allow(unused_variables)]
     async fn vm_send_migration(&self, send_migration_data: String) -> Result<()> {
-        let send_migration_data = serde_json::from_str(&send_migration_data).map_err(api_error)?;
-        self.vm_action(&VmSendMigration, send_migration_data)
-            .await
-            .map(|_| ())
+        #[cfg(feature = "migration")]
+        {
+            let send_migration_data =
+                serde_json::from_str(&send_migration_data).map_err(api_error)?;
+            self.vm_action(&VmSendMigration, send_migration_data)
+                .await
+                .map(|_| ())
+        }
+
+        #[cfg(not(feature = "migration"))]
+        Err(api_error(
+            "VmSendMigration requires the `migration` feature to be enabled",
+        ))
     }
 
     async fn vm_resume(&self) -> Result<()> {
@@ -304,11 +345,21 @@ impl DBusApi {
         self.vm_action(&VmShutdown, ()).await.map(|_| ())
     }
 
+    #[allow(unused_variables)]
     async fn vm_snapshot(&self, vm_snapshot_config: String) -> Result<()> {
-        let vm_snapshot_config = serde_json::from_str(&vm_snapshot_config).map_err(api_error)?;
-        self.vm_action(&VmSnapshot, vm_snapshot_config)
-            .await
-            .map(|_| ())
+        #[cfg(feature = "snapshot-restore")]
+        {
+            let vm_snapshot_config =
+                serde_json::from_str(&vm_snapshot_config).map_err(api_error)?;
+            self.vm_action(&VmSnapshot, vm_snapshot_config)
+                .await
+                .map(|_| ())
+        }
+
+        #[cfg(not(feature = "snapshot-restore"))]
+        Err(api_error(
+            "VmSnapshot requires the `snapshot-restore` feature to be enabled",
+        ))
     }
 
     // implementation of this function is provided by the `#[zbus(signal)]` macro call

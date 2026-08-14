@@ -20,9 +20,13 @@ use log::info;
 use crate::block_io_uring_is_supported;
 use crate::disk_file::AsyncFullDiskFile;
 use crate::error::{BlockError, BlockErrorKind, BlockResult};
+#[cfg(feature = "vhd")]
 use crate::fixed_vhd_disk::FixedVhdDisk;
+#[cfg(feature = "qcow2")]
 use crate::qcow_disk::QcowDisk;
+#[cfg(feature = "raw")]
 use crate::raw_disk::{RawBackend, RawDisk};
+#[cfg(feature = "vhdx")]
 use crate::vhdx_sync::VhdxDiskSync;
 use crate::{
     ImageType, block_aio_is_supported, detect_image_type, open_disk_image, preallocate_disk,
@@ -108,6 +112,17 @@ pub fn open_disk(options: &DiskOpenOptions<'_>) -> BlockResult<OpenedDisk> {
     Ok(OpenedDisk { image_type, disk })
 }
 
+#[cfg(any(
+    not(feature = "raw"),
+    not(feature = "qcow2"),
+    not(feature = "vhd"),
+    not(feature = "vhdx")
+))]
+fn unsupported_image_type(options: &DiskOpenOptions<'_>) -> BlockError {
+    BlockError::from_kind(BlockErrorKind::UnsupportedFeature).with_path(options.path)
+}
+
+#[cfg(feature = "vhdx")]
 fn open_vhdx(
     file: fs::File,
     options: &DiskOpenOptions<'_>,
@@ -118,6 +133,15 @@ fn open_vhdx(
     ))
 }
 
+#[cfg(not(feature = "vhdx"))]
+fn open_vhdx(
+    _file: fs::File,
+    options: &DiskOpenOptions<'_>,
+) -> BlockResult<Box<dyn AsyncFullDiskFile>> {
+    Err(unsupported_image_type(options))
+}
+
+#[cfg(feature = "vhd")]
 fn open_fixed_vhd(
     file: fs::File,
     options: &DiskOpenOptions<'_>,
@@ -139,6 +163,15 @@ fn open_fixed_vhd(
     ))
 }
 
+#[cfg(not(feature = "vhd"))]
+fn open_fixed_vhd(
+    _file: fs::File,
+    options: &DiskOpenOptions<'_>,
+) -> BlockResult<Box<dyn AsyncFullDiskFile>> {
+    Err(unsupported_image_type(options))
+}
+
+#[cfg(feature = "raw")]
 fn open_raw(
     file: fs::File,
     options: &DiskOpenOptions<'_>,
@@ -168,6 +201,15 @@ fn open_raw(
     Ok(Box::new(RawDisk::new(file, RawBackend::Sync)))
 }
 
+#[cfg(not(feature = "raw"))]
+fn open_raw(
+    _file: fs::File,
+    options: &DiskOpenOptions<'_>,
+) -> BlockResult<Box<dyn AsyncFullDiskFile>> {
+    Err(unsupported_image_type(options))
+}
+
+#[cfg(feature = "qcow2")]
 fn open_qcow2(
     file: fs::File,
     options: &DiskOpenOptions<'_>,
@@ -201,6 +243,14 @@ fn open_qcow2(
         )
         .map_err(|e| e.with_path(options.path))?,
     ))
+}
+
+#[cfg(not(feature = "qcow2"))]
+fn open_qcow2(
+    _file: fs::File,
+    options: &DiskOpenOptions<'_>,
+) -> BlockResult<Box<dyn AsyncFullDiskFile>> {
+    Err(unsupported_image_type(options))
 }
 
 #[cfg(test)]

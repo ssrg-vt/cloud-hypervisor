@@ -31,28 +31,47 @@
 
 #[cfg(feature = "dbus_api")]
 pub mod dbus;
+#[cfg(feature = "http_api")]
 pub mod http;
 
 use std::io;
+#[cfg(feature = "migration")]
 use std::num::{NonZeroU32, NonZeroU64};
+#[cfg(feature = "migration")]
 use std::str::FromStr;
 use std::sync::mpsc::{RecvError, SendError, Sender, channel};
+#[cfg(feature = "migration")]
 use std::time::Duration;
 
 use log::info;
-use micro_http::Body;
+#[cfg(feature = "http_api")]
+pub use micro_http::Body;
+#[cfg(not(feature = "http_api"))]
+#[allow(dead_code)]
+pub struct Body(Vec<u8>);
+#[cfg(not(feature = "http_api"))]
+impl Body {
+    pub fn new(body: Vec<u8>) -> Self {
+        Self(body)
+    }
+}
+#[cfg(feature = "migration")]
 use option_parser::{OptionParser, OptionParserError, Toggle};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use vm_migration::MigratableError;
+#[cfg(feature = "migration")]
+use vm_lifecycle::MigratableError;
 use vmm_sys_util::eventfd::EventFd;
 
 #[cfg(feature = "dbus_api")]
 pub use self::dbus::start_dbus_thread;
+#[cfg(feature = "http_api")]
 pub use self::http::{start_http_fd_thread, start_http_path_thread};
 use crate::Error as VmmError;
+#[cfg(feature = "snapshot-restore")]
 use crate::config::RestoreConfig;
 use crate::device_tree::DeviceTree;
+#[cfg(feature = "migration")]
 use crate::migration_transport::MAX_MIGRATION_CONNECTIONS;
 use crate::vm::{Error as VmError, VmState};
 use crate::vm_config::{
@@ -120,10 +139,12 @@ pub enum ApiError {
     VmReboot(#[source] VmError),
 
     /// The VM could not be snapshotted.
+    #[cfg(feature = "snapshot-restore")]
     #[error("The VM could not be snapshotted")]
     VmSnapshot(#[source] VmError),
 
     /// The VM could not be restored.
+    #[cfg(feature = "snapshot-restore")]
     #[error("The VM could not be restored")]
     VmRestore(#[source] VmError),
 
@@ -161,11 +182,11 @@ pub enum ApiError {
 
     /// Cannot create seccomp filter
     #[error("Cannot create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
 
     /// Cannot apply seccomp filter
     #[error("Cannot apply seccomp filter")]
-    ApplySeccompFilter(#[source] seccompiler::Error),
+    ApplySeccompFilter(#[source] crate::seccomp::Error),
 
     /// The disk could not be added to the VM.
     #[error("The disk could not be added to the VM")]
@@ -196,10 +217,12 @@ pub enum ApiError {
     VmAddVsock(#[source] VmError),
 
     /// Error starting migration receiver
+    #[cfg(feature = "migration")]
     #[error("Error starting migration receiver")]
     VmReceiveMigration(#[source] MigratableError),
 
     /// Error starting migration sender
+    #[cfg(feature = "migration")]
     #[error("Error starting migration sender")]
     VmSendMigration(#[source] MigratableError),
 
@@ -253,6 +276,7 @@ pub struct VmRemoveDeviceData {
     pub id: String,
 }
 
+#[cfg(feature = "snapshot-restore")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmSnapshotConfig {
     /// The snapshot destination URL
@@ -265,12 +289,14 @@ pub struct VmCoredumpData {
     pub destination_url: String,
 }
 
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
 pub struct VmReceiveMigrationData {
     /// URL for the reception of migration state
     pub receiver_url: String,
 }
 
+#[cfg(feature = "migration")]
 #[derive(Copy, Clone, Default, Deserialize, Serialize, Debug, PartialEq, Eq)]
 /// The migration timeout strategy.
 ///
@@ -284,6 +310,7 @@ pub enum TimeoutStrategy {
     Ignore,
 }
 
+#[cfg(feature = "migration")]
 impl FromStr for TimeoutStrategy {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -295,6 +322,7 @@ impl FromStr for TimeoutStrategy {
     }
 }
 
+#[cfg(feature = "migration")]
 #[derive(Debug, Error)]
 pub enum VmSendMigrationConfigError {
     #[error("Error parsing send migration parameters")]
@@ -305,6 +333,7 @@ pub enum VmSendMigrationConfigError {
 }
 
 /// Configuration for an outgoing migration.
+#[cfg(feature = "migration")]
 #[derive(Clone, Deserialize, Serialize, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct VmSendMigrationData {
@@ -332,6 +361,7 @@ pub struct VmSendMigrationData {
     pub connections: NonZeroU32,
 }
 
+#[cfg(feature = "migration")]
 impl VmSendMigrationData {
     pub const SYNTAX: &'static str = "VM send migration parameters \
         \"destination_url=<url>[,local=on|off,\
@@ -513,8 +543,10 @@ pub trait RequestHandler {
 
     fn vm_resume(&mut self) -> Result<(), VmError>;
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_snapshot(&mut self, destination_url: &str) -> Result<(), VmError>;
 
+    #[cfg(feature = "snapshot-restore")]
     fn vm_restore(&mut self, restore_cfg: RestoreConfig) -> Result<(), VmError>;
 
     #[cfg(all(target_arch = "x86_64", feature = "guest_debug"))]
@@ -573,11 +605,13 @@ pub trait RequestHandler {
 
     fn vm_power_button(&mut self) -> Result<(), VmError>;
 
+    #[cfg(feature = "migration")]
     fn vm_receive_migration(
         &mut self,
         receive_data_migration: VmReceiveMigrationData,
     ) -> Result<(), MigratableError>;
 
+    #[cfg(feature = "migration")]
     fn vm_send_migration(
         &mut self,
         send_data_migration: VmSendMigrationData,
@@ -1296,8 +1330,10 @@ impl ApiAction for VmReboot {
     }
 }
 
+#[cfg(feature = "migration")]
 pub struct VmReceiveMigration;
 
+#[cfg(feature = "migration")]
 impl ApiAction for VmReceiveMigration {
     type RequestBody = VmReceiveMigrationData;
     type ResponseBody = Option<Body>;
@@ -1479,8 +1515,10 @@ impl ApiAction for VmResizeZone {
     }
 }
 
+#[cfg(feature = "snapshot-restore")]
 pub struct VmRestore;
 
+#[cfg(feature = "snapshot-restore")]
 impl ApiAction for VmRestore {
     type RequestBody = RestoreConfig;
     type ResponseBody = Option<Body>;
@@ -1549,8 +1587,10 @@ impl ApiAction for VmResume {
     }
 }
 
+#[cfg(feature = "migration")]
 pub struct VmSendMigration;
 
+#[cfg(feature = "migration")]
 impl ApiAction for VmSendMigration {
     type RequestBody = VmSendMigrationData;
     type ResponseBody = Option<Body>;
@@ -1619,8 +1659,10 @@ impl ApiAction for VmShutdown {
     }
 }
 
+#[cfg(feature = "snapshot-restore")]
 pub struct VmSnapshot;
 
+#[cfg(feature = "snapshot-restore")]
 impl ApiAction for VmSnapshot {
     type RequestBody = VmSnapshotConfig;
     type ResponseBody = Option<Body>;

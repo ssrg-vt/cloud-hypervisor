@@ -23,6 +23,7 @@ use mshv_ioctls::InterruptRequest;
 use mshv_ioctls::{
     Mshv, NoDatamatch, VcpuFd, VmFd, VmType, make_default_synthetic_features_mask, set_registers_64,
 };
+#[cfg(feature = "vfio-mshv")]
 use vfio_ioctls::VfioDeviceFd;
 use vm::DataMatch;
 #[cfg(feature = "sev_snp")]
@@ -59,6 +60,8 @@ pub use aarch64::VcpuMshvState;
 use aarch64::gic::{BASE_SPI_IRQ, MshvGicV2M};
 #[cfg(feature = "sev_snp")]
 use igvm_defs::{IGVM_VHS_SNP_ID_BLOCK, SnpPolicy};
+#[cfg(feature = "vfio-mshv")]
+pub use mshv_bindings::mshv_create_device as CreateDevice;
 #[cfg(feature = "sev_snp")]
 use snp_constants::*;
 use vmm_sys_util::eventfd::EventFd;
@@ -71,7 +74,6 @@ pub use x86_64::{VcpuMshvState, emulator};
 ///
 pub use {
     mshv_bindings::hv_partition_property_code_HV_PARTITION_PROPERTY_PROCESSORS_PER_SOCKET as HV_PARTITION_PROPERTY_PROCESSORS_PER_SOCKET,
-    mshv_bindings::mshv_create_device as CreateDevice,
     mshv_bindings::mshv_device_attr as DeviceAttr, mshv_ioctls, mshv_ioctls::DeviceFd,
 };
 
@@ -1842,6 +1844,7 @@ impl MshvVm {
     /// Creates an in-kernel device.
     ///
     /// See the documentation for `MSHV_CREATE_DEVICE`.
+    #[cfg(feature = "vfio-mshv")]
     fn create_device(&self, device: &mut CreateDevice) -> vm::Result<VfioDeviceFd> {
         let device_fd = self
             .fd
@@ -2125,6 +2128,7 @@ impl vm::Vm for MshvVm {
         Ok(())
     }
 
+    #[cfg(feature = "vfio-mshv")]
     fn create_passthrough_device(&self) -> vm::Result<VfioDeviceFd> {
         let mut vfio_dev = mshv_create_device {
             type_: MSHV_DEV_TYPE_VFIO,

@@ -30,8 +30,8 @@ use vm_device::interrupt::{
     InterruptIndex, InterruptManager, InterruptSourceGroup, MsiIrqGroupConfig,
 };
 use vm_device::{BusDevice, Resource};
+use vm_lifecycle::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vm_memory::{Address, GuestAddress, GuestAddressSpace, GuestMemory, GuestUsize};
-use vm_migration::{Migratable, MigratableError, Pausable, Snapshot, Snapshottable, Transportable};
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::mmap::MmapRegion;
@@ -520,7 +520,7 @@ impl VfioCommon {
         snapshot: Option<&Snapshot>,
         config: VfioCommonConfig,
     ) -> Result<Self, VfioPciError> {
-        let pci_configuration_state = vm_migration::state_from_id(snapshot, PCI_CONFIGURATION_ID)
+        let pci_configuration_state = vm_lifecycle::state_from_id(snapshot, PCI_CONFIGURATION_ID)
             .map_err(|e| {
             VfioPciError::RetrievePciConfigurationState(anyhow!(
                 "Failed to get PciConfigurationState from Snapshot: {e}"
@@ -566,12 +566,12 @@ impl VfioCommon {
                     "Failed to get VfioCommonState from Snapshot: {e}"
                 ))
             })?;
-        let msi_state = vm_migration::state_from_id(snapshot, MSI_CONFIG_ID).map_err(|e| {
+        let msi_state = vm_lifecycle::state_from_id(snapshot, MSI_CONFIG_ID).map_err(|e| {
             VfioPciError::RetrieveMsiConfigState(anyhow!(
                 "Failed to get MsiConfigState from Snapshot: {e}"
             ))
         })?;
-        let msix_state = vm_migration::state_from_id(snapshot, MSIX_CONFIG_ID).map_err(|e| {
+        let msix_state = vm_lifecycle::state_from_id(snapshot, MSIX_CONFIG_ID).map_err(|e| {
             VfioPciError::RetrieveMsixConfigState(anyhow!(
                 "Failed to get MsixConfigState from Snapshot: {e}"
             ))
@@ -1521,7 +1521,7 @@ impl VfioPciDevice {
             Arc::new(vfio_wrapper) as Arc<dyn Vfio>,
             &PciVfioSubclass::VfioSubclass,
             bdf,
-            vm_migration::snapshot_from_id(snapshot, VFIO_COMMON_ID),
+            vm_lifecycle::snapshot_from_id(snapshot, VFIO_COMMON_ID),
             VfioCommonConfig {
                 x_nv_gpudirect_clique,
                 x_exclude_mmap_bars,

@@ -11,7 +11,6 @@ use std::result;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use block::ImageType;
 use clap::ArgMatches;
 use log::{debug, warn};
 use option_parser::{
@@ -20,17 +19,106 @@ use option_parser::{
 use pci::NUM_DEVICE_IDS;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(feature = "virtio-block")]
 use virtio_bindings::virtio_blk::VIRTIO_BLK_ID_BYTES;
+#[cfg(feature = "virtio-vhost-user")]
 use virtio_bindings::virtio_ids::*;
+#[cfg(feature = "virtio-block")]
 use virtio_devices::block::MINIMUM_BLOCK_QUEUE_SIZE;
+#[cfg(feature = "virtio-vhost-user")]
 use virtio_devices::vhost_user::VIRTIO_FS_TAG_LEN;
-use virtio_devices::{RateLimiterConfig, TokenBucketConfig};
 
+#[cfg(feature = "landlock")]
 use crate::landlock::LandlockAccess;
 use crate::vm_config::*;
 
 const MAX_NUM_PCI_SEGMENTS: u16 = 96;
 const MAX_IOMMU_ADDRESS_WIDTH_BITS: u8 = 64;
+#[cfg(not(feature = "virtio-block"))]
+const VIRTIO_BLK_ID_BYTES: usize = 20;
+#[cfg(not(feature = "virtio-block"))]
+const MINIMUM_BLOCK_QUEUE_SIZE: u16 = 0;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_FS_TAG_LEN: usize = 36;
+
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_NET: u32 = 1;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BLOCK: u32 = 2;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CONSOLE: u32 = 3;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RNG: u32 = 4;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BALLOON: u32 = 5;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_IOMEM: u32 = 6;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPMSG: u32 = 7;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SCSI: u32 = 8;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_9P: u32 = 9;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MAC80211_WLAN: u32 = 10;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPROC_SERIAL: u32 = 11;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CAIF: u32 = 12;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MEMORY_BALLOON: u32 = 13;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_GPU: u32 = 16;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CLOCK: u32 = 17;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_INPUT: u32 = 18;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VSOCK: u32 = 19;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CRYPTO: u32 = 20;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SIGNAL_DIST: u32 = 21;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PSTORE: u32 = 22;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_IOMMU: u32 = 23;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MEM: u32 = 24;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SOUND: u32 = 25;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_FS: u32 = 26;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PMEM: u32 = 27;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_RPMB: u32 = 28;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_MAC80211_HWSIM: u32 = 29;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VIDEO_ENCODER: u32 = 30;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_VIDEO_DECODER: u32 = 31;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_SCMI: u32 = 32;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_NITRO_SEC_MOD: u32 = 33;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_I2C_ADAPTER: u32 = 34;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_WATCHDOG: u32 = 35;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_CAN: u32 = 36;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_DMABUF: u32 = 37;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_PARAM_SERV: u32 = 38;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_AUDIO_POLICY: u32 = 39;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_BT: u32 = 40;
+#[cfg(not(feature = "virtio-vhost-user"))]
+const VIRTIO_ID_GPIO: u32 = 41;
 
 #[cfg(all(feature = "kvm", target_arch = "x86_64"))]
 const MAX_SUPPORTED_CPUS: u32 = 8192;
@@ -154,6 +242,7 @@ pub enum Error {
     #[error("Error parsing --restore")]
     ParseRestore(#[source] OptionParserError),
     /// Failed parsing NUMA parameters
+    #[cfg(feature = "numa")]
     #[error("Error parsing --numa")]
     ParseNuma(#[source] OptionParserError),
     /// Failed validating configuration
@@ -203,9 +292,11 @@ pub enum Error {
     /// Missing path for ivsmem device
     #[error("Error parsing --ivshmem: path missing")]
     ParseIvshmemPathMissing,
+    #[cfg(feature = "landlock")]
     /// Error parsing Landlock rules
     #[error("Error parsing --landlock-rules")]
     ParseLandlockRules(#[source] OptionParserError),
+    #[cfg(feature = "landlock")]
     /// Missing fields in Landlock rules
     #[error("Error parsing --landlock-rules: path/access field missing")]
     ParseLandlockMissingFields,
@@ -250,9 +341,15 @@ pub enum ValidationError {
     /// Trying to use VFIO without PCI
     #[error("Using VFIO without PCI support is unsupported")]
     VfioUnsupported,
+    /// Trying to use NUMA when it is compiled out.
+    #[error("NUMA support is disabled")]
+    NumaFeatureDisabled,
     /// CPU topology count doesn't match max
     #[error("Product of CPU topology parts does not match maximum vCPU")]
     CpuTopologyCount,
+    /// ACPI hotplug is disabled.
+    #[error("ACPI hotplug support is disabled")]
+    AcpiHotplugFeatureDisabled,
     /// CPU topology uses too many threads per core
     #[error("CPU topology supports at most 2 threads per core")]
     CpuTopologyThreadsPerCore,
@@ -376,9 +473,11 @@ pub enum ValidationError {
     /// Prefault cannot be combined with on-demand restore
     #[error("'prefault' cannot be combined with 'memory_restore_mode=ondemand'")]
     InvalidRestorePrefaultWithOnDemand,
+    #[cfg(feature = "landlock")]
     /// Path provided in landlock-rules doesn't exist
     #[error("Path {0:?} provided in landlock-rules does not exist")]
     LandlockPathDoesNotExist(PathBuf),
+    #[cfg(feature = "landlock")]
     /// Access provided in landlock-rules in invalid
     #[error("access provided in landlock-rules in invalid")]
     InvalidLandlockAccess(String),
@@ -472,6 +571,7 @@ pub struct VmParams<'a> {
     #[cfg(feature = "pvmemcontrol")]
     pub pvmemcontrol: bool,
     pub pvpanic: bool,
+    #[cfg(feature = "numa")]
     pub numa: Option<Vec<&'a str>>,
     pub watchdog: bool,
     #[cfg(feature = "guest_debug")]
@@ -500,7 +600,10 @@ impl<'a> VmParams<'a> {
             .get_many::<String>("memory-zone")
             .map(|x| x.map(|y| y as &str).collect());
         let rng = args.get_one::<String>("rng").unwrap();
+        #[cfg(feature = "console-devices")]
         let serial = args.get_one::<String>("serial").unwrap();
+        #[cfg(not(feature = "console-devices"))]
+        let serial = "null";
         let firmware = args.get_one::<String>("firmware").map(|x| x as &str);
         let kernel = args.get_one::<String>("kernel").map(|x| x as &str);
         let initramfs = args.get_one::<String>("initramfs").map(|x| x as &str);
@@ -514,9 +617,14 @@ impl<'a> VmParams<'a> {
         let net: Option<Vec<&str>> = args
             .get_many::<String>("net")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(feature = "console-devices")]
         let console = args.get_one::<String>("console").unwrap();
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(not(feature = "console-devices"))]
+        let console = "off";
+        #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
         let debug_console = args.get_one::<String>("debug-console").unwrap().as_str();
+        #[cfg(all(target_arch = "x86_64", not(feature = "console-devices")))]
+        let debug_console = "off,iobase=0xe9";
         let balloon = args.get_one::<String>("balloon").map(|x| x as &str);
         let fs: Option<Vec<&str>> = args
             .get_many::<String>("fs")
@@ -527,12 +635,18 @@ impl<'a> VmParams<'a> {
         let pmem: Option<Vec<&str>> = args
             .get_many::<String>("pmem")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(feature = "vfio")]
         let devices: Option<Vec<&str>> = args
             .get_many::<String>("device")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "vfio"))]
+        let devices = None;
+        #[cfg(feature = "vfio-user")]
         let user_devices: Option<Vec<&str>> = args
             .get_many::<String>("user-device")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "vfio-user"))]
+        let user_devices = None;
         let vdpa: Option<Vec<&str>> = args
             .get_many::<String>("vdpa")
             .map(|x| x.map(|y| y as &str).collect());
@@ -540,6 +654,7 @@ impl<'a> VmParams<'a> {
         #[cfg(feature = "pvmemcontrol")]
         let pvmemcontrol = args.get_flag("pvmemcontrol");
         let pvpanic = args.get_flag("pvpanic");
+        #[cfg(feature = "numa")]
         let numa: Option<Vec<&str>> = args
             .get_many::<String>("numa")
             .map(|x| x.map(|y| y as &str).collect());
@@ -555,10 +670,16 @@ impl<'a> VmParams<'a> {
         let igvm = args.get_one::<String>("igvm").map(|x| x as &str);
         #[cfg(feature = "sev_snp")]
         let host_data = args.get_one::<String>("host-data").map(|x| x as &str);
+        #[cfg(feature = "landlock")]
         let landlock_enable = args.get_flag("landlock");
+        #[cfg(not(feature = "landlock"))]
+        let landlock_enable = false;
+        #[cfg(feature = "landlock")]
         let landlock_rules: Option<Vec<&str>> = args
             .get_many::<String>("landlock-rules")
             .map(|x| x.map(|y| y as &str).collect());
+        #[cfg(not(feature = "landlock"))]
+        let landlock_rules = None;
         #[cfg(feature = "fw_cfg")]
         let fw_cfg_config: Option<&str> =
             args.get_one::<String>("fw-cfg-config").map(|x| x as &str);
@@ -591,6 +712,7 @@ impl<'a> VmParams<'a> {
             #[cfg(feature = "pvmemcontrol")]
             pvmemcontrol,
             pvpanic,
+            #[cfg(feature = "numa")]
             numa,
             watchdog,
             #[cfg(feature = "guest_debug")]
@@ -1730,6 +1852,7 @@ impl NetConfig {
             return Err(ValidationError::VhostUserRateLimiterNotSupported);
         }
 
+        #[cfg(feature = "virtio-net")]
         if let Some(mtu) = self.mtu
             && mtu < virtio_devices::net::MIN_MTU
         {
@@ -1959,7 +2082,7 @@ impl FsConfig {
         parser.parse(fs).map_err(Error::ParseFileSystem)?;
 
         let tag = parser.get("tag").ok_or(Error::ParseFsTagMissing)?;
-        if tag.len() > virtio_devices::vhost_user::VIRTIO_FS_TAG_LEN {
+        if tag.len() > VIRTIO_FS_TAG_LEN {
             return Err(Error::ParseFsTagTooLong);
         }
         let socket = PathBuf::from(parser.get("socket").ok_or(Error::ParseFsSockMissing)?);
@@ -2423,6 +2546,7 @@ impl VsockConfig {
     }
 }
 
+#[cfg(feature = "numa")]
 impl NumaConfig {
     pub const SYNTAX: &'static str = "Settings related to a given NUMA node \
         \"guest_numa_id=<node_id>,cpus=<cpus_id>,distances=<list_of_distances_to_destination_nodes>,\
@@ -2750,6 +2874,7 @@ impl LandlockConfig {
     pub const SYNTAX: &'static str = "Landlock parameters \
         \"path=<path/to/{file/dir}>,access=[rw]\"";
 
+    #[cfg(feature = "landlock")]
     pub fn parse(landlock_rule: &str) -> Result<Self> {
         let mut parser = OptionParser::new();
         parser.add("path").add("access");
@@ -2775,6 +2900,7 @@ impl LandlockConfig {
         Ok(LandlockConfig { path, access })
     }
 
+    #[cfg(feature = "landlock")]
     pub fn validate(&self) -> ValidationResult<()> {
         if !self.path.exists() {
             return Err(ValidationError::LandlockPathDoesNotExist(self.path.clone()));
@@ -3174,6 +3300,24 @@ impl VmConfig {
             Some(platform_config) => platform_config.num_pci_segments,
             None => 1,
         };
+        #[cfg(not(feature = "numa"))]
+        if self.numa.is_some() {
+            return Err(ValidationError::NumaFeatureDisabled);
+        }
+
+        #[cfg(not(feature = "acpi-hotplug"))]
+        {
+            if self.cpus.max_vcpus != self.cpus.boot_vcpus {
+                return Err(ValidationError::AcpiHotplugFeatureDisabled);
+            }
+            if self.memory.hotplug_method == HotplugMethod::Acpi
+                && (self.memory.hotplug_size.is_some() || self.memory.hotplugged_size.is_some())
+            {
+                return Err(ValidationError::AcpiHotplugFeatureDisabled);
+            }
+        }
+
+        #[cfg(feature = "numa")]
         if let Some(numa) = &self.numa {
             let mut used_numa_node_memory_zones = HashMap::new();
             let mut used_pci_segments = HashMap::new();
@@ -3236,6 +3380,7 @@ impl VmConfig {
             .map(|p| p.iommu_segments.is_some())
             .unwrap_or_default();
 
+        #[cfg(feature = "landlock")]
         if let Some(landlock_rules) = &self.landlock_rules {
             for landlock_rule in landlock_rules {
                 landlock_rule.validate()?;
@@ -3381,7 +3526,9 @@ impl VmConfig {
 
         let platform = vm_params.platform.map(PlatformConfig::parse).transpose()?;
 
+        #[cfg(feature = "numa")]
         let mut numa: Option<Box<[NumaConfig]>> = None;
+        #[cfg(feature = "numa")]
         if let Some(numa_list) = &vm_params.numa {
             let mut numa_config_list = Vec::new();
             for item in numa_list.iter() {
@@ -3390,6 +3537,8 @@ impl VmConfig {
             }
             numa = Some(numa_config_list.into_boxed_slice());
         }
+        #[cfg(not(feature = "numa"))]
+        let numa = None;
 
         #[cfg(not(feature = "igvm"))]
         let payload_present = vm_params.kernel.is_some() || vm_params.firmware.is_some();
@@ -3426,7 +3575,9 @@ impl VmConfig {
         #[cfg(feature = "guest_debug")]
         let gdb = vm_params.gdb;
 
+        #[cfg(feature = "landlock")]
         let mut landlock_rules: Option<Box<[LandlockConfig]>> = None;
+        #[cfg(feature = "landlock")]
         if let Some(ll_rules) = vm_params.landlock_rules {
             landlock_rules = Some(
                 ll_rules
@@ -3436,6 +3587,8 @@ impl VmConfig {
                     .into_boxed_slice(),
             );
         }
+        #[cfg(not(feature = "landlock"))]
+        let landlock_rules = None;
 
         #[cfg(feature = "ivshmem")]
         let mut ivshmem: Option<IvshmemConfig> = None;

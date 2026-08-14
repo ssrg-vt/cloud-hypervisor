@@ -7,36 +7,58 @@ mod logger;
 #[cfg(test)]
 mod test_util;
 
+#[cfg(feature = "event-monitor")]
 use std::fs::File;
-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::io::AsRawFd;
+#[cfg(feature = "event-monitor")]
+use std::os::unix::io::FromRawFd;
+#[cfg(feature = "http_api")]
+use std::os::unix::io::RawFd;
 use std::sync::mpsc::channel;
 use std::{env, io};
 
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
+#[cfg(feature = "event-monitor")]
 use event_monitor::event;
 use libc::EFD_NONBLOCK;
 use log::{LevelFilter, error, info, warn};
 use option_parser::OptionParser;
-use seccompiler::SeccompAction;
+#[cfg(feature = "seccomp")]
 use signal_hook::consts::SIGSYS;
 use thiserror::Error;
 use vmm::api::ApiAction;
 #[cfg(feature = "dbus_api")]
 use vmm::api::dbus::{DBusApiOptions, dbus_api_graceful_shutdown};
+#[cfg(feature = "http_api")]
 use vmm::api::http::http_api_graceful_shutdown;
-use vmm::config::{RestoreConfig, VmParams};
+#[cfg(feature = "snapshot-restore")]
+use vmm::config::RestoreConfig;
+use vmm::config::VmParams;
+#[cfg(feature = "landlock")]
 use vmm::landlock::{Landlock, LandlockError};
+use vmm::seccomp::SeccompAction;
 use vmm::vm_config;
+#[cfg(feature = "vfio")]
+use vmm::vm_config::DeviceConfig;
 #[cfg(feature = "fw_cfg")]
 use vmm::vm_config::FwCfgConfig;
 #[cfg(feature = "ivshmem")]
 use vmm::vm_config::IvshmemConfig;
+#[cfg(feature = "landlock")]
+use vmm::vm_config::LandlockConfig;
+#[cfg(feature = "numa")]
+use vmm::vm_config::NumaConfig;
+#[cfg(feature = "tpm")]
+use vmm::vm_config::TpmConfig;
+#[cfg(feature = "vfio-user")]
+use vmm::vm_config::UserDeviceConfig;
 use vmm::vm_config::{
-    BalloonConfig, ConsoleConfig, DeviceConfig, DiskConfig, FsConfig, GenericVhostUserConfig,
-    LandlockConfig, NetConfig, NumaConfig, PciSegmentConfig, PlatformConfig, PmemConfig,
-    RateLimiterGroupConfig, RngConfig, SerialConfig, TpmConfig, UserDeviceConfig, VdpaConfig,
-    VmConfig, VsockConfig,
+    BalloonConfig, DiskConfig, FsConfig, GenericVhostUserConfig, NetConfig, PciSegmentConfig,
+    PlatformConfig, PmemConfig, RateLimiterGroupConfig, RngConfig, VdpaConfig, VmConfig,
+    VsockConfig,
 };
+#[cfg(feature = "console-devices")]
+use vmm::vm_config::{ConsoleConfig, SerialConfig};
 use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::signal::block_signal;
 
@@ -65,16 +87,20 @@ enum Error {
     VmCreate(#[source] vmm::api::ApiError),
     #[error("Error booting VM")]
     VmBoot(#[source] vmm::api::ApiError),
+    #[cfg(feature = "snapshot-restore")]
     #[error("Error restoring VM")]
     VmRestore(#[source] vmm::api::ApiError),
+    #[cfg(feature = "snapshot-restore")]
     #[error("Error parsing restore")]
     ParsingRestore(#[source] vmm::config::Error),
     #[error("Failed to join on VMM thread: {0:?}")]
     ThreadJoin(std::boxed::Box<dyn std::any::Any + std::marker::Send>),
     #[error("VMM thread exited with error")]
     VmmThread(#[source] vmm::Error),
+    #[cfg(feature = "http_api")]
     #[error("Error parsing --api-socket")]
     ParsingApiSocket(#[source] std::num::ParseIntError),
+    #[cfg(feature = "event-monitor")]
     #[error("Error parsing --event-monitor")]
     ParsingEventMonitor(#[source] option_parser::OptionParserError),
     #[cfg(feature = "dbus_api")]
@@ -83,10 +109,13 @@ enum Error {
     #[cfg(feature = "dbus_api")]
     #[error("`--dbus-service-name` option isn't provided")]
     MissingDBusServiceName,
+    #[cfg(feature = "event-monitor")]
     #[error("Error parsing --event-monitor: path or fd required")]
     BareEventMonitor,
+    #[cfg(feature = "event-monitor")]
     #[error("Error doing event monitor I/O")]
     EventMonitorIo(#[source] std::io::Error),
+    #[cfg(feature = "event-monitor")]
     #[error("Event monitor thread failed")]
     EventMonitorThread(#[source] vmm::Error),
     #[cfg(feature = "guest_debug")]
@@ -101,10 +130,13 @@ enum Error {
     LoggerFormat(#[source] logger::Error),
     #[error("Error setting up logger")]
     LoggerSetup(#[source] log::SetLoggerError),
+    #[cfg(feature = "http_api")]
     #[error("Failed to gracefully shutdown http api")]
     HttpApiShutdown(#[source] vmm::Error),
+    #[cfg(feature = "landlock")]
     #[error("Failed to create Landlock object")]
     CreateLandlock(#[source] LandlockError),
+    #[cfg(feature = "landlock")]
     #[error("Failed to apply Landlock")]
     ApplyLandlock(#[source] LandlockError),
 }
@@ -149,6 +181,7 @@ fn get_cli_options_sorted(
     default_rng: String,
 ) -> Box<[Arg]> {
     [
+        #[cfg(feature = "http_api")]
         Arg::new("api-socket")
             .long("api-socket")
             .help("HTTP API socket (UNIX domain socket): path=<path> or fd=<fd>.")
@@ -164,6 +197,7 @@ fn get_cli_options_sorted(
             .help("Kernel command line")
             .num_args(1)
             .group("vm-config"),
+        #[cfg(feature = "console-devices")]
         Arg::new("console")
             .long("console")
             .help(ConsoleConfig::SYNTAX)
@@ -200,12 +234,13 @@ fn get_cli_options_sorted(
             .help("Use the system bus instead of a session bus")
             .num_args(0)
             .group("vmm-config"),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", feature = "console-devices"))]
         Arg::new("debug-console")
             .long("debug-console")
             .help("Debug console: off|pty|tty|file=<path>,iobase=<port in hex>")
             .default_value("off,iobase=0xe9")
             .group("vm-config"),
+        #[cfg(feature = "vfio")]
         Arg::new("device")
             .long("device")
             .help(DeviceConfig::SYNTAX)
@@ -218,6 +253,7 @@ fn get_cli_options_sorted(
             .num_args(1..)
             .action(ArgAction::Append)
             .group("vm-config"),
+        #[cfg(feature = "event-monitor")]
         Arg::new("event-monitor")
             .long("event-monitor")
             .help("Path to report events on: path=<path> or fd=<fd>")
@@ -283,6 +319,7 @@ fn get_cli_options_sorted(
             )
             .num_args(1)
             .group("vm-payload"),
+        #[cfg(feature = "landlock")]
         Arg::new("landlock")
             .long("landlock")
             .num_args(0)
@@ -290,6 +327,7 @@ fn get_cli_options_sorted(
             .action(ArgAction::SetTrue)
             .default_value("false")
             .group("vm-config"),
+        #[cfg(feature = "landlock")]
         Arg::new("landlock-rules")
             .long("landlock-rules")
             .help(LandlockConfig::SYNTAX)
@@ -352,6 +390,7 @@ fn get_cli_options_sorted(
             .num_args(0)
             .action(ArgAction::SetTrue)
             .group("vmm-config"),
+        #[cfg(feature = "numa")]
         Arg::new("numa")
             .long("numa")
             .help(NumaConfig::SYNTAX)
@@ -394,6 +433,7 @@ fn get_cli_options_sorted(
             .num_args(1..)
             .action(ArgAction::Append)
             .group("vm-config"),
+        #[cfg(feature = "snapshot-restore")]
         Arg::new("restore")
             .long("restore")
             .help(RestoreConfig::SYNTAX)
@@ -404,21 +444,25 @@ fn get_cli_options_sorted(
             .help(RngConfig::SYNTAX)
             .default_value(default_rng)
             .group("vm-config"),
+        #[cfg(feature = "seccomp")]
         Arg::new("seccomp")
             .long("seccomp")
             .num_args(1)
             .value_parser(["true", "false", "log"])
             .default_value("true"),
+        #[cfg(feature = "console-devices")]
         Arg::new("serial")
             .long("serial")
             .help(SerialConfig::SYNTAX)
             .default_value("null")
             .group("vm-config"),
+        #[cfg(feature = "tpm")]
         Arg::new("tpm")
             .long("tpm")
             .num_args(1)
             .help(TpmConfig::SYNTAX)
             .group("vm-config"),
+        #[cfg(feature = "vfio-user")]
         Arg::new("user-device")
             .long("user-device")
             .help(UserDeviceConfig::SYNTAX)
@@ -481,6 +525,7 @@ fn create_app(default_vcpus: String, default_memory: String, default_rng: String
         .args(args)
 }
 
+#[cfg(feature = "http_api")]
 fn parse_api_socket(cmd_arguments: &ArgMatches) -> Result<(Option<String>, Option<RawFd>), Error> {
     if let Some(socket_config) = cmd_arguments.get_one::<String>("api-socket") {
         let mut parser = OptionParser::new();
@@ -509,8 +554,8 @@ fn parse_api_socket(cmd_arguments: &ArgMatches) -> Result<(Option<String>, Optio
 
 fn start_vmm(
     cmd_arguments: &ArgMatches,
-    api_socket_path: &Option<String>,
-    api_socket_fd: Option<RawFd>,
+    #[cfg(feature = "http_api")] api_socket_path: &Option<String>,
+    #[cfg(feature = "http_api")] api_socket_fd: Option<RawFd>,
 ) -> Result<(), Error> {
     let log_level = match cmd_arguments.get_count("v") {
         0 => LevelFilter::Warn,
@@ -537,6 +582,7 @@ fn start_vmm(
     let api_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateApiEventFd)?;
 
     let api_request_sender_clone = api_request_sender.clone();
+    #[cfg(feature = "seccomp")]
     let seccomp_action = if let Some(seccomp_value) = cmd_arguments.get_one::<String>("seccomp") {
         match seccomp_value as &str {
             "true" => SeccompAction::Trap,
@@ -550,7 +596,10 @@ fn start_vmm(
     } else {
         SeccompAction::Trap
     };
+    #[cfg(not(feature = "seccomp"))]
+    let seccomp_action = SeccompAction::Allow;
 
+    #[cfg(feature = "seccomp")]
     if seccomp_action == SeccompAction::Trap {
         // SAFETY: We only using signal_hook for managing signals and only execute signal
         // handler safe functions (writing to stderr) and manipulating signals.
@@ -612,9 +661,13 @@ fn start_vmm(
     let vm_debug_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateDebugEventFd)?;
 
     let exit_evt = EventFd::new(EFD_NONBLOCK).map_err(Error::CreateExitEventFd)?;
+    #[cfg(feature = "landlock")]
     let landlock_enable = cmd_arguments.get_flag("landlock");
+    #[cfg(not(feature = "landlock"))]
+    let landlock_enable = false;
     let no_shutdown = cmd_arguments.get_flag("no-shutdown");
 
+    #[cfg(feature = "event-monitor")]
     #[allow(unused_mut)]
     let mut event_monitor = cmd_arguments
         .get_one::<String>("event-monitor")
@@ -679,6 +732,7 @@ fn start_vmm(
         (None, None) => Ok(None),
     }?;
 
+    #[cfg(feature = "event-monitor")]
     if let Some(monitor) = event_monitor {
         vmm::start_event_monitor_thread(
             monitor,
@@ -689,11 +743,14 @@ fn start_vmm(
         .map_err(Error::EventMonitorThread)?;
     }
 
+    #[cfg(feature = "event-monitor")]
     event!("vmm", "starting");
 
     let vmm_thread_handle = vmm::start_vmm_thread(
         vmm::VmmVersionInfo::new(env!("BUILD_VERSION"), env!("CARGO_PKG_VERSION")),
+        #[cfg(feature = "http_api")]
         api_socket_path,
+        #[cfg(feature = "http_api")]
         api_socket_fd,
         #[cfg(feature = "dbus_api")]
         dbus_options,
@@ -739,14 +796,17 @@ fn start_vmm(
             vmm::api::VmBoot
                 .send(api_evt.try_clone().unwrap(), sender, ())
                 .map_err(Error::VmBoot)?;
-        } else if let Some(restore_params) = cmd_arguments.get_one::<String>("restore") {
-            vmm::api::VmRestore
-                .send(
-                    api_evt.try_clone().unwrap(),
-                    api_request_sender,
-                    RestoreConfig::parse(restore_params).map_err(Error::ParsingRestore)?,
-                )
-                .map_err(Error::VmRestore)?;
+        } else {
+            #[cfg(feature = "snapshot-restore")]
+            if let Some(restore_params) = cmd_arguments.get_one::<String>("restore") {
+                vmm::api::VmRestore
+                    .send(
+                        api_evt.try_clone().unwrap(),
+                        api_request_sender,
+                        RestoreConfig::parse(restore_params).map_err(Error::ParsingRestore)?,
+                    )
+                    .map_err(Error::VmRestore)?;
+            }
         }
 
         Ok(())
@@ -758,6 +818,7 @@ fn start_vmm(
         warn!("writing to exit EventFd: {e}");
     }
 
+    #[cfg(feature = "landlock")]
     if landlock_enable {
         Landlock::new()
             .map_err(Error::CreateLandlock)?
@@ -771,6 +832,7 @@ fn start_vmm(
         .map_err(Error::ThreadJoin)?
         .map_err(Error::VmmThread)?;
 
+    #[cfg(feature = "http_api")]
     if let Some(api_handle) = vmm_thread_handle.http_api_handle {
         http_api_graceful_shutdown(api_handle).map_err(Error::HttpApiShutdown)?;
     }
@@ -886,6 +948,7 @@ fn main() {
         warn!("Error expanding FD table: {e}");
     }
 
+    #[cfg(feature = "http_api")]
     let (api_socket_path, api_socket_fd) = match parse_api_socket(&cmd_arguments) {
         Ok(p) => p,
         Err(top_error) => {
@@ -894,8 +957,15 @@ fn main() {
         }
     };
 
-    let vmm_result = start_vmm(&cmd_arguments, &api_socket_path, api_socket_fd);
+    let vmm_result = start_vmm(
+        &cmd_arguments,
+        #[cfg(feature = "http_api")]
+        &api_socket_path,
+        #[cfg(feature = "http_api")]
+        api_socket_fd,
+    );
 
+    #[cfg(feature = "http_api")]
     if let Some(ref p) = api_socket_path {
         let _ = std::fs::remove_file(p);
     }

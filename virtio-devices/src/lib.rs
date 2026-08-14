@@ -18,21 +18,35 @@ use thiserror::Error;
 
 #[macro_use]
 mod device;
+#[cfg(feature = "balloon")]
 pub mod balloon;
+#[cfg(feature = "block")]
 pub mod block;
+#[cfg(feature = "console")]
 mod console;
 pub mod epoll_helper;
+#[cfg(feature = "iommu")]
 mod iommu;
+#[cfg(feature = "mem")]
 pub mod mem;
+#[cfg(feature = "net")]
 pub mod net;
+#[cfg(feature = "pmem")]
 mod pmem;
+#[cfg(feature = "rng")]
 mod rng;
+pub mod seccomp;
+#[cfg(feature = "seccomp")]
 pub mod seccomp_filters;
 mod thread_helper;
 pub mod transport;
+#[cfg(feature = "vdpa")]
 pub mod vdpa;
+#[cfg(feature = "vhost-user")]
 pub mod vhost_user;
+#[cfg(feature = "vsock")]
 pub mod vsock;
+#[cfg(feature = "watchdog")]
 pub mod watchdog;
 
 use vm_memory::bitmap::AtomicBitmap;
@@ -47,8 +61,11 @@ const PKEY_ALL_ACCESS: size_t = 0;
 #[cfg(feature = "mprotect")]
 const PKEY_DISABLE_ACCESS: size_t = 1;
 
+#[cfg(feature = "balloon")]
 pub use self::balloon::Balloon;
+#[cfg(feature = "block")]
 pub use self::block::{Block, BlockState};
+#[cfg(feature = "console")]
 pub use self::console::{Console, ConsoleResizer, Endpoint};
 pub use self::device::{
     ActivationContext, DmaRemapping, VirtioCommon, VirtioDevice, VirtioInterrupt,
@@ -57,13 +74,21 @@ pub use self::device::{
 pub use self::epoll_helper::{
     EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError, EpollHelperHandler,
 };
+#[cfg(feature = "iommu")]
 pub use self::iommu::{AccessPlatformMapping, Iommu, IommuMapping};
+#[cfg(feature = "mem")]
 pub use self::mem::{BlocksState, Mem, VIRTIO_MEM_ALIGN_SIZE, VirtioMemMappingSource};
+#[cfg(feature = "net")]
 pub use self::net::{Net, NetCtrlEpollHandler};
+#[cfg(feature = "pmem")]
 pub use self::pmem::Pmem;
+#[cfg(feature = "rng")]
 pub use self::rng::Rng;
+#[cfg(feature = "vdpa")]
 pub use self::vdpa::{Vdpa, VdpaDmaMapping};
+#[cfg(feature = "vsock")]
 pub use self::vsock::Vsock;
+#[cfg(feature = "watchdog")]
 pub use self::watchdog::Watchdog;
 
 type GuestMemoryMmap = vm_memory::GuestMemoryMmap<AtomicBitmap>;
@@ -118,14 +143,17 @@ pub enum ActivateError {
     CloneExitEventFd(#[source] std::io::Error),
     #[error("Failed to spawn thread")]
     ThreadSpawn(#[source] std::io::Error),
+    #[cfg(feature = "vhost-user")]
     #[error("Failed to setup vhost-user-fs daemon")]
     VhostUserFsSetup(#[source] vhost_user::Error),
+    #[cfg(feature = "vhost-user")]
     #[error("Failed to setup vhost-user daemon")]
     VhostUserSetup(#[source] vhost_user::Error),
     #[error("Failed to create seccomp filter")]
-    CreateSeccompFilter(#[source] seccompiler::Error),
+    CreateSeccompFilter(#[source] crate::seccomp::Error),
     #[error("Failed to create rate limiter")]
     CreateRateLimiter(#[source] std::io::Error),
+    #[cfg(feature = "vdpa")]
     #[error("Failed to activate the vDPA device")]
     ActivateVdpa(#[source] vdpa::Error),
 }
@@ -140,12 +168,15 @@ pub enum Error {
     FailedSignalingUsedQueue(#[source] io::Error),
     #[error("I/O Error")]
     IoError(#[source] io::Error),
+    #[cfg(feature = "vhost-user")]
     #[error("Failed to update memory vhost-user")]
     VhostUserUpdateMemory(#[source] vhost_user::Error),
+    #[cfg(feature = "vhost-user")]
     #[error("Failed to add memory region vhost-user")]
     VhostUserAddMemoryRegion(#[source] vhost_user::Error),
     #[error("Failed to set shared memory region")]
     SetShmRegionsNotSupported,
+    #[cfg(feature = "net")]
     #[error("Failed to process net queue")]
     NetQueuePair(#[source] ::net_util::NetQueuePairError),
 }

@@ -41,12 +41,12 @@ pub enum GuestDebuggableError {
     #[error("coredump file")]
     CoredumpFile(#[source] std::io::Error),
     #[error("Failed to pause")]
-    Pause(#[source] vm_migration::MigratableError),
+    Pause(#[source] vm_lifecycle::MigratableError),
     #[error("Failed to resume")]
-    Resume(#[source] vm_migration::MigratableError),
+    Resume(#[source] vm_lifecycle::MigratableError),
 }
 
-pub trait GuestDebuggable: vm_migration::Pausable {
+pub trait GuestDebuggable: vm_lifecycle::Pausable {
     fn coredump(
         &mut self,
         _destination_url: &str,

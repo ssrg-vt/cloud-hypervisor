@@ -11,6 +11,7 @@ pub mod acpi;
 #[cfg(target_arch = "riscv64")]
 pub mod aia;
 #[cfg(target_arch = "x86_64")]
+#[cfg(feature = "debug-console")]
 pub mod debug_console;
 #[cfg(target_arch = "aarch64")]
 pub mod gic;
@@ -24,7 +25,7 @@ pub mod legacy;
 pub mod pvmemcontrol;
 pub mod pvpanic;
 // TODO: TPM is not yet supported
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(all(not(target_arch = "riscv64"), feature = "tpm"))]
 pub mod tpm;
 
 use bitflags::bitflags;
