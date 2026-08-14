@@ -28,6 +28,8 @@ use super::{
     Error as DeviceError, VIRTIO_F_ACCESS_PLATFORM, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice,
     VirtioDeviceType, VirtioInterruptType,
 };
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
@@ -77,7 +79,7 @@ impl Default for VirtioConsoleConfig {
 
 // SAFETY: it only has data and has no implicit padding.
 unsafe impl ByteValued for VirtioConsoleConfig {}
-
+#[repr(C, align(4096))]
 struct ConsoleEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     input_queue: Queue,
@@ -313,6 +315,7 @@ impl ConsoleEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.input_queue_evt.as_raw_fd(), INPUT_QUEUE_EVENT)?;
@@ -341,7 +344,21 @@ impl ConsoleEpollHandler {
         } else {
             (-1, false)
         };
+        #[cfg(not(feature = "mprotect"))]
         helper.run_with_timeout(paused, paused_sync, self, timeout, enable_event_list)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut ConsoleEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run_with_timeout(
+                paused,
+                paused_sync,
+                &mut handler,
+                timeout,
+                enable_event_list,
+            )?;
+        }
 
         Ok(())
     }
@@ -569,6 +586,7 @@ impl VirtioConsoleConfig {
 }
 
 /// Virtio device for exposing console to the guest OS through virtio.
+#[repr(C, align(4096))]
 pub struct Console {
     common: VirtioCommon,
     id: String,
@@ -579,6 +597,8 @@ pub struct Console {
     seccomp_action: SeccompAction,
     in_buffer: Arc<Mutex<VecDeque<u8>>>,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -655,29 +675,41 @@ impl Console {
 
         resizer.update_console_size();
 
-        Ok((
-            Console {
-                common: VirtioCommon {
-                    device_type: VirtioDeviceType::Console as u32,
-                    queue_sizes: QUEUE_SIZES.to_vec(),
-                    avail_features,
-                    acked_features,
-                    paused_sync: Some(Arc::new(Barrier::new(2))),
-                    min_queues: NUM_QUEUES as u16,
-                    paused: Arc::new(AtomicBool::new(paused)),
-                    ..Default::default()
-                },
-                id,
-                config: console_config,
-                resizer: resizer.clone(),
-                resize_pipe,
-                endpoint,
-                seccomp_action,
-                in_buffer: Arc::new(Mutex::new(in_buffer)),
-                exit_evt,
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut console: Console;
+        #[cfg(not(feature = "mprotect"))]
+        let console: Console;
+
+        console = Console {
+            common: VirtioCommon {
+                device_type: VirtioDeviceType::Console as u32,
+                queue_sizes: QUEUE_SIZES.to_vec(),
+                avail_features,
+                acked_features,
+                paused_sync: Some(Arc::new(Barrier::new(2))),
+                min_queues: NUM_QUEUES as u16,
+                paused: Arc::new(AtomicBool::new(paused)),
+                ..Default::default()
             },
-            resizer,
-        ))
+            id,
+            config: console_config,
+            resizer: resizer.clone(),
+            resize_pipe,
+            endpoint,
+            seccomp_action,
+            in_buffer: Arc::new(Mutex::new(in_buffer)),
+            exit_evt,
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut console as *mut Console, pkey);
+
+        Ok((console, resizer))
     }
 
     fn state(&self) -> ConsoleState {
@@ -770,6 +802,9 @@ impl VirtioDevice for Console {
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
 
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
+
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -778,7 +813,16 @@ impl VirtioDevice for Console {
             &self.exit_evt,
             device_status.clone(),
             interrupt_cb.clone(),
-            move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+            move || {
+                let res = handler.run(
+                    &paused,
+                    paused_sync.as_ref().unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                );
+
+                res
+            },
         )?;
 
         self.common.epoll_threads = Some(epoll_threads);

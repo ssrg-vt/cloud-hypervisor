@@ -29,6 +29,8 @@ use super::{
     ActivateResult, EPOLL_HELPER_EVENT_LAST, EpollHelper, EpollHelperError, EpollHelperHandler,
     Error as DeviceError, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice, VirtioDeviceType,
 };
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{DmaRemapping, GuestMemoryMmap, VirtioInterrupt, VirtioInterruptType};
@@ -840,6 +842,7 @@ fn detach_endpoint_from_domain(
     Ok(())
 }
 
+#[repr(C, align(4096))]
 struct IommuEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     request_queue: Queue,
@@ -900,10 +903,19 @@ impl IommuEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.request_queue_evt.as_raw_fd(), REQUEST_Q_EVENT)?;
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut IommuEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }
@@ -1078,6 +1090,7 @@ impl AccessPlatform for AccessPlatformMapping {
     }
 }
 
+#[repr(C, align(4096))]
 pub struct Iommu {
     common: VirtioCommon,
     id: String,
@@ -1088,6 +1101,8 @@ pub struct Iommu {
     exit_evt: EventFd,
     msi_iova_space: (u64, u64),
     input_range: Option<(u64, u64)>,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 type EndpointsState = Vec<(u32, u32)>;
@@ -1162,29 +1177,41 @@ impl Iommu {
             bypass: AtomicBool::new(true),
         });
 
-        Ok((
-            Iommu {
-                id,
-                common: VirtioCommon {
-                    device_type: VirtioDeviceType::Iommu as u32,
-                    queue_sizes: QUEUE_SIZES.to_vec(),
-                    avail_features,
-                    acked_features,
-                    paused_sync: Some(Arc::new(Barrier::new(2))),
-                    min_queues: NUM_QUEUES as u16,
-                    paused: Arc::new(AtomicBool::new(paused)),
-                    ..Default::default()
-                },
-                config,
-                mapping: mapping.clone(),
-                ext_mapping: Arc::new(Mutex::new(BTreeMap::new())),
-                seccomp_action,
-                exit_evt,
-                msi_iova_space,
-                input_range,
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut iommu: Iommu;
+        #[cfg(not(feature = "mprotect"))]
+        let iommu: Iommu;
+
+        iommu = Iommu {
+            id,
+            common: VirtioCommon {
+                device_type: VirtioDeviceType::Iommu as u32,
+                queue_sizes: QUEUE_SIZES.to_vec(),
+                avail_features,
+                acked_features,
+                paused_sync: Some(Arc::new(Barrier::new(2))),
+                min_queues: NUM_QUEUES as u16,
+                paused: Arc::new(AtomicBool::new(paused)),
+                ..Default::default()
             },
-            mapping,
-        ))
+            config,
+            mapping: mapping.clone(),
+            ext_mapping: Arc::new(Mutex::new(BTreeMap::new())),
+            seccomp_action,
+            exit_evt,
+            msi_iova_space,
+            input_range,
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut iommu as *mut Iommu, pkey);
+
+        Ok((iommu, mapping))
     }
 
     fn state(&self) -> IommuState {
@@ -1317,6 +1344,8 @@ impl VirtioDevice for Iommu {
         let paused = self.common.paused.clone();
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
         spawn_virtio_thread(
             &self.id,
             &self.seccomp_action,
@@ -1325,7 +1354,14 @@ impl VirtioDevice for Iommu {
             &self.exit_evt,
             device_status.clone(),
             interrupt_cb.clone(),
-            move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+            move || {
+                handler.run(
+                    &paused,
+                    paused_sync.as_ref().unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                )
+            },
         )?;
 
         self.common.epoll_threads = Some(epoll_threads);

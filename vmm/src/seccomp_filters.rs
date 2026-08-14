@@ -696,6 +696,10 @@ fn vmm_thread_rules(
         (libc::SYS_open, vec![]),
         (libc::SYS_openat, vec![]),
         (libc::SYS_pipe2, vec![]),
+        #[cfg(all(feature = "mprotect", target_arch = "x86_64"))]
+        (libc::SYS_pkey_alloc, vec![]),
+        #[cfg(all(feature = "mprotect", target_arch = "x86_64"))]
+        (libc::SYS_pkey_mprotect, vec![]),
         #[cfg(target_arch = "x86_64")]
         (libc::SYS_poll, vec![]),
         #[cfg(target_arch = "aarch64")]

@@ -339,6 +339,10 @@ fn virtio_thread_common() -> Vec<(i64, Vec<SeccompRule>)> {
         (libc::SYS_mremap, vec![]),
         (libc::SYS_munmap, vec![]),
         (libc::SYS_openat, vec![]),
+        #[cfg(all(feature = "mprotect", target_arch = "x86_64"))]
+        (libc::SYS_pkey_alloc, vec![]),
+        #[cfg(all(feature = "mprotect", target_arch = "x86_64"))]
+        (libc::SYS_pkey_mprotect, vec![]),
         (libc::SYS_read, vec![]),
         (libc::SYS_rt_sigprocmask, vec![]),
         (libc::SYS_rt_sigreturn, vec![]),

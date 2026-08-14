@@ -52,6 +52,9 @@ use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt};
 
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
+
 const SECTOR_SHIFT: u8 = 9;
 pub const SECTOR_SIZE: u64 = 0x01 << SECTOR_SHIFT;
 
@@ -148,6 +151,7 @@ impl Default for BlockCounters {
     }
 }
 
+#[repr(C, align(4096))]
 struct BlockEpollHandler {
     queue_index: u16,
     queue: Queue,
@@ -631,6 +635,7 @@ impl BlockEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
@@ -639,7 +644,15 @@ impl BlockEpollHandler {
             helper.add_event(rate_limiter.as_raw_fd(), RATE_LIMITER_EVENT)?;
         }
         self.set_queue_thread_affinity();
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut BlockEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }
@@ -711,6 +724,7 @@ impl EpollHelperHandler for BlockEpollHandler {
 }
 
 /// Virtio device for exposing block level read/write operations on a host file.
+#[repr(C, align(4096))]
 pub struct Block {
     common: VirtioCommon,
     id: String,
@@ -728,6 +742,8 @@ pub struct Block {
     disable_sector0_writes: bool,
     lock_granularity_choice: LockGranularityChoice,
     device_status: Arc<AtomicU8>,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -866,7 +882,14 @@ impl Block {
             .map_or_else(|| build_serial(&disk_path), Vec::from)
             .into_boxed_slice();
 
-        Ok(Block {
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut block: Block;
+        #[cfg(not(feature = "mprotect"))]
+        let block: Block;
+        block = Block {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Block as u32,
                 avail_features,
@@ -892,7 +915,14 @@ impl Block {
             disable_sector0_writes,
             lock_granularity_choice: lock_granularity,
             device_status: Arc::new(AtomicU8::new(0)),
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut block as *mut Block, pkey);
+
+        Ok(block)
     }
 
     fn read_only(&self) -> bool {
@@ -1160,6 +1190,9 @@ impl VirtioDevice for Block {
             let paused = self.common.paused.clone();
             let paused_sync = self.common.paused_sync.clone();
 
+            #[cfg(feature = "mprotect")]
+            let pkey = self.pkey;
+
             spawn_virtio_thread(
                 &format!("{}_q{}", self.id.clone(), i),
                 &self.seccomp_action,
@@ -1168,7 +1201,16 @@ impl VirtioDevice for Block {
                 &self.exit_evt,
                 self.device_status.clone(),
                 interrupt_cb.clone(),
-                move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+                move || {
+                    let res = handler.run(
+                        &paused,
+                        paused_sync.as_ref().unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        pkey,
+                    );
+
+                    res
+                },
             )?;
         }
 

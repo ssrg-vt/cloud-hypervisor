@@ -328,7 +328,14 @@ impl VirtioDevice for Net {
                 &self.exit_evt,
                 device_status.clone(),
                 interrupt_cb.clone(),
-                move || ctrl_handler.run_ctrl(&paused, paused_sync.as_ref().unwrap()),
+                move || {
+                    ctrl_handler.run_ctrl(
+                        &paused,
+                        paused_sync.as_ref().unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        0,
+                    )
+                },
             )?;
             self.ctrl_queue_epoll_thread = Some(epoll_threads.remove(0));
         }

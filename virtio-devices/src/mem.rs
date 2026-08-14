@@ -42,6 +42,8 @@ use super::{
     EpollHelperHandler, Error as DeviceError, VIRTIO_F_VERSION_1, VirtioCommon, VirtioDevice,
     VirtioDeviceType,
 };
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, GuestRegionMmap, VirtioInterrupt, VirtioInterruptType};
@@ -382,6 +384,7 @@ impl BlocksState {
     }
 }
 
+#[repr(C, align(4096))]
 struct MemEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     region: Arc<GuestRegionMmap>,
@@ -660,10 +663,19 @@ impl MemEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut MemEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }
@@ -715,6 +727,7 @@ pub struct MemState {
     pub blocks_state: BlocksState,
 }
 
+#[repr(C, align(4096))]
 pub struct Mem {
     common: VirtioCommon,
     id: String,
@@ -726,6 +739,8 @@ pub struct Mem {
     dma_mapping_handlers: Arc<Mutex<BTreeMap<VirtioMemMappingSource, Arc<dyn ExternalDmaMapping>>>>,
     blocks_state: Arc<Mutex<BlocksState>>,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 impl Mem {
@@ -798,7 +813,15 @@ impl Mem {
             .file_offset()
             .map(|f_offset| f_offset.file().as_raw_fd());
 
-        Ok(Mem {
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut mem_device: Mem;
+        #[cfg(not(feature = "mprotect"))]
+        let mem_device: Mem;
+
+        mem_device = Mem {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Mem as u32,
                 avail_features,
@@ -818,7 +841,14 @@ impl Mem {
             dma_mapping_handlers: Arc::new(Mutex::new(BTreeMap::new())),
             blocks_state,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut mem_device as *mut Mem, pkey);
+
+        Ok(mem_device)
     }
 
     pub fn plugged_size(&self) -> u64 {
@@ -982,6 +1012,8 @@ impl VirtioDevice for Mem {
         let paused = self.common.paused.clone();
         let paused_sync = self.common.paused_sync.clone();
         let mut epoll_threads = Vec::new();
+        #[cfg(feature = "mprotect")]
+        let pkey = self.pkey;
 
         spawn_virtio_thread(
             &self.id,
@@ -991,7 +1023,14 @@ impl VirtioDevice for Mem {
             &self.exit_evt,
             device_status.clone(),
             interrupt_cb.clone(),
-            move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+            move || {
+                handler.run(
+                    &paused,
+                    paused_sync.as_ref().unwrap(),
+                    #[cfg(feature = "mprotect")]
+                    pkey,
+                )
+            },
         )?;
         self.common.epoll_threads = Some(epoll_threads);
 

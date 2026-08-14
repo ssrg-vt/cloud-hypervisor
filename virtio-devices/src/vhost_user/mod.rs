@@ -33,6 +33,8 @@ use crate::{
     VIRTIO_F_ORDER_PLATFORM, VIRTIO_F_RING_EVENT_IDX, VIRTIO_F_RING_INDIRECT_DESC,
     VIRTIO_F_VERSION_1, VirtioCommon, VirtioInterrupt,
 };
+#[cfg(feature = "mprotect")]
+use crate::{ProtectedEpollHandler, allocate_pkey, protect_object};
 
 pub mod blk;
 pub mod fs;
@@ -263,6 +265,7 @@ pub struct Inflight {
     pub fd: Option<std::fs::File>,
 }
 
+#[repr(C, align(4096))]
 pub struct VhostUserEpollHandler<S: VhostUserFrontendReqHandler> {
     pub vu: Arc<Mutex<VhostUserHandle>>,
     pub mem: GuestMemoryAtomic<GuestMemoryMmap>,
@@ -297,7 +300,16 @@ impl<S: VhostUserFrontendReqHandler> VhostUserEpollHandler<S> {
             helper.add_event(backend_req_handler.as_raw_fd(), BACKEND_REQ_EVENT)?;
         }
 
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            let pkey = allocate_pkey();
+            protect_object(self as *mut VhostUserEpollHandler<S>, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }

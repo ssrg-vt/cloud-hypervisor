@@ -27,6 +27,8 @@ use super::{
     EpollHelperHandler, Error as DeviceError, VIRTIO_F_ACCESS_PLATFORM, VIRTIO_F_VERSION_1,
     VirtioCommon, VirtioDevice, VirtioDeviceType,
 };
+#[cfg(feature = "mprotect")]
+use super::{ProtectedEpollHandler, allocate_pkey, protect_object};
 use crate::seccomp_filters::Thread;
 use crate::thread_helper::spawn_virtio_thread;
 use crate::{GuestMemoryMmap, VirtioInterrupt, VirtioInterruptType};
@@ -43,6 +45,7 @@ enum Error {
     QueueAddUsed(#[source] virtio_queue::Error),
 }
 
+#[repr(C, align(4096))]
 struct RngEpollHandler {
     mem: GuestMemoryAtomic<GuestMemoryMmap>,
     queue: Queue,
@@ -118,10 +121,19 @@ impl RngEpollHandler {
         &mut self,
         paused: &AtomicBool,
         paused_sync: &Barrier,
+        #[cfg(feature = "mprotect")] pkey: i32,
     ) -> result::Result<(), EpollHelperError> {
         let mut helper = EpollHelper::new(&self.kill_evt, &self.pause_evt)?;
         helper.add_event(self.queue_evt.as_raw_fd(), QUEUE_AVAIL_EVENT)?;
+        #[cfg(not(feature = "mprotect"))]
         helper.run(paused, paused_sync, self)?;
+
+        #[cfg(feature = "mprotect")]
+        {
+            protect_object(self as *mut RngEpollHandler, pkey);
+            let mut handler = ProtectedEpollHandler::new(self, pkey);
+            helper.run(paused, paused_sync, &mut handler)?;
+        }
 
         Ok(())
     }
@@ -159,12 +171,15 @@ impl EpollHelperHandler for RngEpollHandler {
 }
 
 /// Virtio device for exposing entropy to the guest OS through virtio.
+#[repr(C, align(4096))]
 pub struct Rng {
     common: VirtioCommon,
     id: String,
     random_file: Option<File>,
     seccomp_action: SeccompAction,
     exit_evt: EventFd,
+    #[cfg(feature = "mprotect")]
+    pkey: i32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -198,7 +213,15 @@ impl Rng {
             (avail_features, 0, false)
         };
 
-        Ok(Rng {
+        #[cfg(feature = "mprotect")]
+        let pkey = allocate_pkey();
+
+        #[cfg(feature = "mprotect")]
+        let mut rng: Rng;
+        #[cfg(not(feature = "mprotect"))]
+        let rng: Rng;
+
+        rng = Rng {
             common: VirtioCommon {
                 device_type: VirtioDeviceType::Rng as u32,
                 queue_sizes: QUEUE_SIZES.to_vec(),
@@ -213,7 +236,14 @@ impl Rng {
             random_file: Some(random_file),
             seccomp_action,
             exit_evt,
-        })
+            #[cfg(feature = "mprotect")]
+            pkey,
+        };
+
+        #[cfg(feature = "mprotect")]
+        protect_object(&mut rng as *mut Rng, pkey);
+
+        Ok(rng)
     }
 
     fn state(&self) -> RngState {
@@ -288,6 +318,8 @@ impl VirtioDevice for Rng {
             let paused = self.common.paused.clone();
             let paused_sync = self.common.paused_sync.clone();
             let mut epoll_threads = Vec::new();
+            #[cfg(feature = "mprotect")]
+            let pkey = self.pkey;
             spawn_virtio_thread(
                 &self.id,
                 &self.seccomp_action,
@@ -296,7 +328,14 @@ impl VirtioDevice for Rng {
                 &self.exit_evt,
                 device_status.clone(),
                 interrupt_cb.clone(),
-                move || handler.run(&paused, paused_sync.as_ref().unwrap()),
+                move || {
+                    handler.run(
+                        &paused,
+                        paused_sync.as_ref().unwrap(),
+                        #[cfg(feature = "mprotect")]
+                        pkey,
+                    )
+                },
             )?;
 
             self.common.epoll_threads = Some(epoll_threads);
